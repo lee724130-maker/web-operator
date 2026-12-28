@@ -515,6 +515,159 @@ async function runAction(page, action) {
   else throw new Error(`不支持的步骤类型：${action.type}`);
 }
 
+// ---------- 选取确认按钮（只识别，不触发点击） ----------
+async function frameSelectorChain(frame) {
+  const parts = [];
+  let current = frame;
+  while (current.parentFrame()) {
+    const frameElement = await current.frameElement();
+    const frameCss = await frameElement.evaluate(el => {
+      const esc = value => CSS.escape(value);
+      if (el.id) return `#${esc(el.id)}`;
+      const name = el.getAttribute('name');
+      if (name) return `${el.localName}[name="${String(name).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`;
+      const siblings = [...el.parentElement.children].filter(s => s.localName === el.localName);
+      return `${el.localName}:nth-of-type(${siblings.indexOf(el) + 1})`;
+    });
+    parts.unshift(frameCss);
+    current = current.parentFrame();
+  }
+  return parts;
+}
+
+async function pickClickable(page, x, y) {
+  for (const frame of page.frames()) {
+    const hit = await frame.evaluate(({ px, py }) => {
+      let ox = 0, oy = 0, win = window;
+      while (win !== win.top) {
+        let fe; try { fe = win.frameElement; } catch { return null; }
+        if (!fe) break;
+        const r = fe.getBoundingClientRect();
+        const cs = getComputedStyle(fe);
+        ox += r.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
+        oy += r.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
+        win = win.parent;
+      }
+      const lx = px - ox, ly = py - oy;
+      let el = document.elementFromPoint(lx, ly);
+      while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(lx, ly); if (!inner || inner === el) break; el = inner; }
+      if (!el) return null;
+      const CLICKABLE = 'button, a[href], input[type="submit"], input[type="button"], input[type="reset"], input[type="image"], [role="button"], [onclick], summary, label';
+      let btn = el.closest ? el.closest(CLICKABLE) : null;
+      if (!btn) {
+        for (let n = el; n && n !== document.body; n = n.parentElement) {
+          if (getComputedStyle(n).cursor === 'pointer') { btn = n; break; }
+        }
+      }
+      if (!btn) return null;
+
+      const escAttr = v => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const escId = v => CSS.escape(v);
+      const root = btn.getRootNode() || document;
+      const unique = (r, sel) => { try { return r.querySelectorAll(sel).length === 1; } catch { return false; } };
+      const tag = btn.localName;
+      const attr = n => btn.getAttribute(n);
+      const cands = [];
+      if (btn.id) cands.push('#' + escId(btn.id));
+      if (attr('name')) cands.push(`${tag}[name="${escAttr(attr('name'))}"]`);
+      if (attr('aria-label')) cands.push(`${tag}[aria-label="${escAttr(attr('aria-label'))}"]`);
+      if (attr('value')) cands.push(`${tag}[value="${escAttr(attr('value'))}"]`);
+      if (attr('type')) cands.push(`${tag}[type="${escAttr(attr('type'))}"]`);
+      const path = [];
+      for (let node = btn; node && node.nodeType === 1 && node !== root && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+        let part = node.localName;
+        const nm = node.getAttribute('name');
+        if (node.id && unique(root, '#' + escId(node.id))) part = '#' + escId(node.id);
+        else if (nm) part += `[name="${escAttr(nm)}"]`;
+        const sibs = node.parentElement ? [...node.parentElement.children].filter(s => s.localName === node.localName) : [];
+        if (sibs.length > 1) part += `:nth-of-type(${sibs.indexOf(node) + 1})`;
+        path.unshift(part);
+        const cand = path.join(' > ');
+        if (unique(root, cand)) { cands.push(cand); break; }
+      }
+      let sel = cands.find(c => unique(root, c)) || cands[cands.length - 1] || tag;
+      const hosts = [];
+      let r = root;
+      while (r && r.nodeType === 11 && r.host) {
+        const host = r.host;
+        let hsel;
+        if (host.id) hsel = '#' + escId(host.id);
+        else {
+          const hs = host.parentElement ? [...host.parentElement.children].filter(s => s.localName === host.localName) : [];
+          hsel = host.localName + (hs.length > 1 ? `:nth-of-type(${hs.indexOf(host) + 1})` : '');
+        }
+        hosts.unshift(hsel);
+        r = host.getRootNode();
+      }
+      if (hosts.length) sel = hosts.join(' ') + ' ' + sel;
+      const label = String(btn.innerText || btn.value || btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.localName).trim().replace(/\s+/g, ' ').slice(0, 24);
+      return { selector: sel, label };
+    }, { px: x, py: y }).catch(() => null);
+    if (hit) {
+      const chain = await frameSelectorChain(frame);
+      return { selector: [...chain, hit.selector].join(' >>> '), label: hit.label, frame: frame === page.mainFrame() ? 'main' : 'iframe' };
+    }
+  }
+  return null;
+}
+
+// ---------- 确认按钮：点击并校验页面是否响应 ----------
+async function pageSnapshot(page) {
+  return page.evaluate(() => ({ url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 4000) })).catch(() => ({ url: '', title: '', text: '' }));
+}
+async function resolveConfirmButton(page, selector) {
+  const parts = splitSelector(selector);
+  const last = parts[parts.length - 1] || '';
+  const cands = [];
+  const add = s => { s = String(s || '').trim(); if (s && !cands.includes(s)) cands.push(s); };
+  if (selector) add(selector);
+  if (last) { add(last); add(last.replace(/:nth-of-type\(\d+\)/g, '')); }
+  for (const k of ['确认', '确定', '提交', '保存', '登录', '下一步', '完成', 'confirm', 'submit', 'ok', 'save', 'login', 'next']) {
+    add(`button:has-text("${k}")`);
+    add(`input[type="submit"][value*="${k}" i]`);
+    add(`input[type="button"][value*="${k}" i]`);
+    add(`[role="button"]:has-text("${k}")`);
+  }
+  add('button[type="submit"]'); add('input[type="submit"]'); add('button');
+  for (const css of cands) {
+    for (const frame of page.frames()) {
+      try {
+        const loc = frame.locator(css).filter({ visible: true });
+        if (await loc.count()) return { locator: loc.first(), css };
+      } catch {}
+    }
+  }
+  return null;
+}
+async function confirmOnPage(page, selector, sessionId) {
+  const before = await pageSnapshot(page);
+  const resolved = await resolveConfirmButton(page, selector);
+  if (!resolved) throw new Error('页面中找不到确认按钮，请重新选取');
+  const context = page.context();
+  let popup = null;
+  const onPage = p => { if (p !== page) popup = p; };
+  context.on('page', onPage);
+  try {
+    await resolved.locator.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+    await resolved.locator.click({ timeout: 8000 });
+    await page.waitForTimeout(900);
+    if (!popup) await page.waitForLoadState('domcontentloaded', { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(250);
+  } finally {
+    context.off('page', onPage);
+  }
+  if (popup) {
+    await popup.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
+    await popup.waitForTimeout(300);
+    const info = await pageSnapshot(popup);
+    if (sessionId) sessions.set(sessionId, popup);
+    return { clicked: true, changed: true, popup: true, url: info.url, title: info.title, page: popup };
+  }
+  const after = await pageSnapshot(page);
+  const changed = before.url !== after.url || before.title !== after.title || before.text !== after.text;
+  return { clicked: true, changed, popup: false, url: after.url, title: after.title, page };
+}
+
 async function handle(req, res) {
   const pathname = new URL(req.url, `http://${req.headers.host}`).pathname;
   if (req.method === 'GET' && pathname === '/') {
@@ -531,6 +684,17 @@ async function handle(req, res) {
       await page.goto(checkedUrl(body.url), { waitUntil: 'domcontentloaded', timeout: 30000 });
       const id = crypto.randomUUID(); sessions.set(id, page);
       return json(res, 200, { id, ...(await pageInfo(page)) });
+    }
+    // 批量截图：一次请求返回多个视口的最新画面
+    if (pathname === '/api/shots') {
+      const ids = Array.isArray(body.ids) ? body.ids.slice(0, 12) : [];
+      const shots = {};
+      await Promise.all(ids.map(async id => {
+        const p = sessions.get(id);
+        if (!p || p.isClosed()) return;
+        try { const image = await p.screenshot({ type: 'jpeg', quality: 60 }); shots[id] = image.toString('base64'); } catch {}
+      }));
+      return json(res, 200, { shots });
     }
     const page = pageFor(body.id);
     if (pathname === '/api/read') return json(res, 200, await pageInfo(page));
@@ -559,6 +723,23 @@ async function handle(req, res) {
       const found = await pickElement(page, x, y);
       if (!found) throw new Error('没有定位到输入框：请点击网页中真正可以输入文字的位置（输入框内部），而不是旁边的文字或按钮');
       return json(res, 200, { selector: found.selector, element: found.meta });
+    }
+    // 选取确认按钮：按坐标识别可点击元素，不触发点击
+    if (pathname === '/api/pick-button') {
+      const x = Number(body.x), y = Number(body.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('点击坐标无效，请重新点击画面中的按钮');
+      const found = await pickClickable(page, x, y);
+      if (!found) throw new Error('没有定位到按钮：请点击网页中的按钮或链接（如登录、提交、确认）');
+      return json(res, 200, { selector: found.selector, label: found.label, frame: found.frame });
+    }
+    // 确认：点击该视口选取的确认按钮，并校验页面是否响应
+    if (pathname === '/api/confirm') {
+      const selector = String(body.selector || '').trim();
+      if (!selector) throw new Error('请先选取确认按钮');
+      const result = await confirmOnPage(page, selector, body.id);
+      const info = await pageInfo(result.page);
+      delete result.page;
+      return json(res, 200, { ok: true, confirm: result, ...info });
     }
     // 单字段导入：选中输入框 → 侧边栏写内容 → 点击导入（宽松模式：选择器为空/失效也会按内容兜底定位）
     if (pathname === '/api/import') {

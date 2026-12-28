@@ -15,7 +15,6 @@
   --warn:#b45309; --warn-bg:#fffbeb; --warn-border:#fde68a;
   --radius:16px; --radius-sm:10px;
   --shadow:0 1px 2px rgba(15,23,42,.04), 0 10px 28px -18px rgba(15,23,42,.22);
-  --shadow-lg:0 18px 50px -24px rgba(37,99,235,.35);
   --ease:cubic-bezier(.22,1,.36,1);
 }
 *{box-sizing:border-box}
@@ -38,7 +37,7 @@ button,input,textarea,select{font:inherit;color:inherit}
   position:sticky;top:0;z-index:20;
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:12px 28px;
-  background:rgba(255,255,255,.78);backdrop-filter:saturate(1.4) blur(14px);
+  background:rgba(255,255,255,.8);backdrop-filter:saturate(1.4) blur(14px);
   border-bottom:1px solid rgba(226,232,240,.8);
 }
 .brand{display:flex;align-items:center;gap:12px;min-width:0}
@@ -50,6 +49,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 }
 .brand h1{font-size:17px;margin:0;letter-spacing:.01em;font-weight:700}
 .brand p{margin:1px 0 0;font-size:12px;color:var(--muted)}
+.top-actions{display:flex;align-items:center;gap:10px}
 .conn{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);background:#fff;border:1px solid var(--border);padding:6px 12px;border-radius:999px;white-space:nowrap}
 .conn .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;transition:background .3s,box-shadow .3s}
 .conn.on{color:var(--text-2)}
@@ -57,10 +57,10 @@ button,input,textarea,select{font:inherit;color:inherit}
 
 /* ---------- 布局 ---------- */
 .layout{
-  max-width:1520px;margin:20px auto 40px;padding:0 22px;
-  display:grid;grid-template-columns:minmax(360px,410px) minmax(0,1fr);gap:18px;align-items:start;
+  max-width:1600px;margin:20px auto 40px;padding:0 22px;
+  display:grid;grid-template-columns:minmax(340px,380px) minmax(0,1fr);gap:18px;align-items:start;
 }
-.sidebar{display:flex;flex-direction:column;gap:14px;min-width:0}
+.sidebar{display:flex;flex-direction:column;gap:14px;min-width:0;position:sticky;top:76px}
 .card{
   background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   padding:18px;box-shadow:var(--shadow);
@@ -75,16 +75,16 @@ button,input,textarea,select{font:inherit;color:inherit}
 }
 .pill{font-size:11.5px;font-weight:500;color:var(--muted);background:#f1f5f9;border-radius:999px;padding:3px 9px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis}
 .hint{font-size:12px;color:var(--muted);margin:6px 0 0;line-height:1.5}
+label.fld{display:block;font-size:12.5px;color:var(--text-2);font-weight:600;margin:10px 0 5px}
 
 /* ---------- 表单控件 ---------- */
-label.fld{display:block;font-size:12.5px;color:var(--text-2);font-weight:600;margin:12px 0 5px}
 input[type=text],input[type=url],input:not([type]),textarea,select{
   width:100%;border:1px solid var(--border-strong);border-radius:var(--radius-sm);
   padding:9px 11px;background:#fff;outline:none;transition:border-color .18s,box-shadow .18s,background .18s;
 }
 input:focus,textarea:focus,select:focus{border-color:#7aa2ff;box-shadow:0 0 0 3.5px rgba(37,99,235,.13)}
 input::placeholder,textarea::placeholder{color:var(--faint)}
-textarea{resize:vertical;min-height:74px;line-height:1.55}
+textarea{resize:vertical;min-height:56px;line-height:1.55}
 input:disabled,textarea:disabled,select:disabled{background:#f8fafc;color:#94a3b8;cursor:not-allowed}
 select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;padding-right:32px}
 
@@ -93,7 +93,7 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
   position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:7px;
   border:1px solid transparent;border-radius:var(--radius-sm);padding:9px 14px;
   font-weight:600;font-size:13.5px;cursor:pointer;white-space:nowrap;
-  transition:transform .16s var(--ease),box-shadow .2s,background .2s,border-color .2s,opacity .2s;
+  transition:transform .16s var(--ease),box-shadow .2s,background .2s,border-color .2s,opacity .2s,color .2s;
   -webkit-tap-highlight-color:transparent;user-select:none;
 }
 .btn svg{width:15px;height:15px;flex:none}
@@ -101,25 +101,42 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .btn:not(:disabled):active{transform:scale(.975)}
 .btn.primary{color:#fff;background:linear-gradient(135deg,#3b82f6,#2563eb);box-shadow:0 8px 18px -10px rgba(37,99,235,.7)}
 .btn.primary:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 12px 24px -10px rgba(37,99,235,.75)}
+.btn.success{color:#fff;background:linear-gradient(135deg,#10b981,#059669);box-shadow:0 8px 18px -10px rgba(5,150,105,.7)}
+.btn.success:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 12px 24px -10px rgba(5,150,105,.75)}
 .btn.soft{color:var(--primary-600);background:var(--primary-50);border-color:var(--primary-100)}
 .btn.soft:not(:disabled):hover{background:#e3edff;border-color:#bfd3ff}
-.btn.soft.active{background:var(--primary);color:#fff;border-color:var(--primary);box-shadow:0 0 0 4px rgba(37,99,235,.16)}
+.btn.soft.active{background:var(--primary);color:#fff;border-color:var(--primary);box-shadow:0 0 0 4px rgba(37,99,235,.16);animation:pickPulse 1.6s ease-in-out infinite}
 .btn.ghost{color:var(--text-2);background:#fff;border-color:var(--border-strong)}
 .btn.ghost:not(:disabled):hover{background:#f8fafc;border-color:#c3cddc}
+.btn.ghost.active{background:var(--primary);color:#fff;border-color:var(--primary);box-shadow:0 0 0 4px rgba(37,99,235,.16);animation:pickPulse 1.6s ease-in-out infinite}
 .btn.lg{width:100%;padding:11px 16px;font-size:14.5px;border-radius:12px}
 .btn.tiny{padding:5px 9px;font-size:12px;border-radius:8px}
+.btn.tiny svg{width:12px;height:12px}
 .btn .ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.45);transform:scale(0);animation:ripple .55s ease-out forwards;pointer-events:none}
 .btn.soft .ripple,.btn.ghost .ripple{background:rgba(37,99,235,.18)}
 @keyframes ripple{to{transform:scale(1);opacity:0}}
-.btn .spin{width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
+@keyframes pickPulse{0%,100%{box-shadow:0 0 0 0 rgba(37,99,235,.28)}50%{box-shadow:0 0 0 7px rgba(37,99,235,0)}}
+.btn .spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* ---------- 连接区 ---------- */
-.url-row{display:flex;gap:8px}
-.url-row input{flex:1;min-width:0}
-.url-row .btn{flex:none}
-.row2{display:flex;gap:8px;margin-top:8px}
-.row2 .btn{flex:1}
+/* ---------- 侧边栏：批量导入与确认 ---------- */
+.card-primary{border-color:#d6e3ff;background:linear-gradient(180deg,#fbfdff 0%,#fff 46%)}
+.vp-summary{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.sum-row{
+  display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:10px;
+  cursor:pointer;background:#fbfcfe;transition:border-color .2s,background .2s;
+}
+.sum-row:hover{background:#f4f8ff;border-color:#c9d8f8}
+.sum-row.active{border-color:#b9cdff;background:var(--primary-50)}
+.sum-text{font-size:11.5px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sum-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:none;transition:background .25s,box-shadow .25s}
+.sum-dot.ready{background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.15)}
+.vp-badge{
+  font-size:12px;font-weight:700;color:#fff;padding:3px 10px;border-radius:999px;white-space:nowrap;
+  background:linear-gradient(135deg,#3b82f6,#2563eb);box-shadow:0 4px 10px -6px rgba(37,99,235,.7);
+}
+.vp-badge.sm{font-size:11px;padding:2px 8px;box-shadow:none}
+.act-stack{display:flex;flex-direction:column;gap:9px}
 .status{
   display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:9px 11px;border-radius:10px;
   font-size:12.5px;line-height:1.45;color:var(--text-2);background:#f8fafc;border:1px solid var(--border);
@@ -129,113 +146,76 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .status.ok{background:var(--ok-bg);border-color:var(--ok-border);color:#065f46}
 .status.error{background:var(--err-bg);border-color:var(--err-border);color:#991b1b}
 .status.info{background:var(--primary-50);border-color:var(--primary-100);color:#1e40af}
-
-/* ---------- 主流程：导入 ---------- */
-.card-primary{border-color:#d6e3ff;background:linear-gradient(180deg,#fbfdff 0%,#fff 46%)}
-.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
-.step{position:relative;padding:0 0 14px 30px}
-.step:last-child{padding-bottom:0}
-.step::before{
-  content:"";position:absolute;left:9px;top:20px;bottom:-2px;width:2px;border-radius:2px;background:#e2e8f0;transition:background .3s;
-}
-.step:last-child::before{display:none}
-.step.done::before{background:#a7f3d0}
-.step-num{
-  position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;
-  display:grid;place-items:center;font-size:11.5px;font-weight:700;
-  color:var(--muted);background:#eef2f7;border:1px solid var(--border-strong);transition:all .25s var(--ease);
-}
-.step.done .step-num{background:#10b981;border-color:#10b981;color:#fff}
-.step.active .step-num{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 0 0 4px rgba(37,99,235,.15)}
-.step-head{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text-2);margin:0 0 8px;height:22px}
-.step-head .mini{margin-left:auto;font-weight:500;font-size:11.5px;color:var(--faint)}
-.step .btn{width:100%}
-.step .btn.soft.active{animation:pickPulse 1.6s ease-in-out infinite}
-@keyframes pickPulse{0%,100%{box-shadow:0 0 0 0 rgba(37,99,235,.28)}50%{box-shadow:0 0 0 7px rgba(37,99,235,0)}}
-.picked{
-  margin-top:9px;padding:9px 11px;border-radius:11px;background:var(--ok-bg);border:1px solid var(--ok-border);
-  animation:pickedIn .35s var(--ease) both;
-}
-@keyframes pickedIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
-.picked-top{display:flex;align-items:center;gap:8px}
-.picked-check{width:18px;height:18px;flex:none;border-radius:50%;background:#10b981;color:#fff;display:grid;place-items:center}
-.picked-check svg{width:11px;height:11px}
-.picked-name{font-size:13px;font-weight:600;color:#065f46;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.picked-sel{margin-top:4px;color:#047857;word-break:break-all;font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;line-height:1.45;opacity:.85}
-.badges{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
-.badge{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-border)}
-#importValue{min-height:66px}
-#importValue.secret{-webkit-text-security:disc;text-security:disc;letter-spacing:.08em}
-.kbd{display:inline-block;font-size:11px;font-family:ui-monospace,Consolas,monospace;background:#f1f5f9;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--text-2);margin:0 1px}
 .result{margin-top:10px;padding:9px 11px;border-radius:10px;font-size:12.5px;line-height:1.5;display:flex;gap:8px;align-items:flex-start;animation:pickedIn .3s var(--ease) both;word-break:break-word}
 .result.ok{background:var(--ok-bg);border:1px solid var(--ok-border);color:#065f46}
 .result.error{background:var(--err-bg);border:1px solid var(--err-border);color:#991b1b}
+.result.warn{background:var(--warn-bg);border:1px solid var(--warn-border);color:#92400e}
 .result svg{width:15px;height:15px;flex:none;margin-top:1px}
+@keyframes pickedIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
 
-/* ---------- 批量字段 ---------- */
-#fields{display:flex;flex-direction:column;gap:9px}
-.fieldRow{
-  border:1px solid var(--border);border-radius:12px;padding:10px;background:#fbfcfe;
-  transition:border-color .2s,box-shadow .2s,background .2s;
-}
+/* ---------- 侧边栏：当前视口工具 ---------- */
+.fold-inner{border-top:1px solid var(--border);margin-top:12px;padding-top:2px}
+.fold-inner>summary{list-style:none;cursor:pointer;font-size:13px;font-weight:600;color:var(--text-2);padding:9px 0;display:flex;align-items:center;user-select:none}
+.fold-inner>summary::-webkit-details-marker{display:none}
+.fold-inner>summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.8px solid var(--faint);border-bottom:1.8px solid var(--faint);transform:rotate(45deg);transition:transform .22s var(--ease)}
+.fold-inner[open]>summary::after{transform:rotate(-135deg)}
+.fold-inner>summary:hover{color:var(--primary-600)}
+.fold-body{padding-bottom:6px}
+#fields{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.fieldRow{border:1px solid var(--border);border-radius:11px;padding:9px;background:#fbfcfe;transition:border-color .2s,box-shadow .2s,background .2s}
 .fieldRow:focus-within{border-color:#a9c2ff;box-shadow:0 0 0 3px rgba(37,99,235,.08);background:#fff}
 .fieldRow.has-ok{border-color:var(--ok-border);background:var(--ok-bg)}
 .fieldRow.has-error{border-color:var(--err-border);background:var(--err-bg)}
 .fieldHead{display:flex;align-items:center;gap:6px}
 .fieldHead .fieldName{flex:1;min-width:0;font-weight:600;padding:6px 9px}
 .fieldHead .btn{flex:none}
-.fieldRow .fieldSelector,.fieldRow .fieldValue{margin-top:7px;padding:8px 10px}
-.fieldRow .fieldValue{padding-right:10px}
+.fieldRow .fieldSelector,.fieldRow .fieldValue{margin-top:6px;padding:7px 9px}
 .rowMsg{font-size:12px;line-height:1.45;margin-top:6px;color:var(--err);word-break:break-word}
 .rowMsg.ok{color:#047857}
-.fieldActions{display:flex;gap:8px;margin-top:11px}
+.fieldActions{display:flex;gap:8px;margin-top:9px}
 .fieldActions .btn{flex:1}
 
-/* ---------- 折叠面板 ---------- */
-details.fold{padding:0;overflow:hidden}
-details.fold>summary{
-  list-style:none;cursor:pointer;padding:14px 18px;display:flex;align-items:center;gap:8px;
-  font-size:14px;font-weight:700;user-select:none;
+/* ---------- 多视口网格 ---------- */
+.main{min-width:0}
+.vp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start}
+.vp-card{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;
+  box-shadow:var(--shadow);min-width:0;
+  transition:border-color .22s,box-shadow .25s,transform .25s var(--ease);
+  animation:cardIn .4s var(--ease) both;
 }
-details.fold>summary::-webkit-details-marker{display:none}
-details.fold>summary .chev{margin-left:auto;width:16px;height:16px;color:var(--faint);transition:transform .25s var(--ease)}
-details.fold[open]>summary .chev{transform:rotate(180deg)}
-details.fold>summary:hover{background:#fafbfd}
-.fold-body{padding:0 18px 18px}
-.fold-body .row2{margin-top:10px}
-
-/* ---------- 实时视口 ---------- */
-.main{min-width:0;position:sticky;top:76px}
-.viewer{padding:16px}
-.viewer-head{display:flex;align-items:center;gap:10px;margin-bottom:2px}
-.viewer-head h2{font-size:15px;margin:0}
-.viewer-head .pill{margin-left:auto}
-.url-line{font-size:12px;color:var(--muted);margin:0 0 10px;min-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.preview{
+.vp-card.active{border-color:#9db9ff;box-shadow:0 0 0 3px rgba(37,99,235,.12),var(--shadow)}
+.vp-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-width:0}
+.vp-head .pill{flex:1;min-width:0;max-width:none;text-align:left}
+.vp-close{margin-left:auto;flex:none}
+.vp-urlrow{display:flex;gap:6px;margin-bottom:8px}
+.vp-urlrow .vp-url{flex:1;min-width:0;padding:7px 9px;font-size:12.5px;border-radius:9px}
+.vp-urlrow .btn{flex:none}
+.vp-preview{
   position:relative;background:#e9edf3;border:1px solid var(--border-strong);border-radius:12px;
-  overflow:auto;max-height:calc(100vh - 250px);min-height:280px;outline:none;
+  overflow:auto;max-height:calc(100vh - 330px);min-height:230px;outline:none;
   display:flex;align-items:flex-start;justify-content:center;
   transition:border-color .2s,box-shadow .25s;
 }
-.stage{position:relative;width:100%;min-height:280px;display:flex;align-items:flex-start;justify-content:center}
-#screenshot{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease}
-#screenshot.has-img{opacity:1}
+.stage{position:relative;width:100%;min-height:230px;display:flex;align-items:flex-start;justify-content:center}
+.vp-img{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease}
+.vp-img.has-img{opacity:1}
 .empty{
-  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  color:var(--faint);font-size:13px;pointer-events:none;
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  color:var(--faint);font-size:12.5px;pointer-events:none;text-align:center;padding:0 16px;
 }
-.empty svg{width:44px;height:44px;opacity:.55}
+.empty svg{width:38px;height:38px;opacity:.55}
 .pick-hint{
-  position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;
-  display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;
-  background:rgba(15,23,42,.86);color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;
+  display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+  background:rgba(15,23,42,.86);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;
   box-shadow:0 10px 24px -10px rgba(15,23,42,.55);animation:hintFloat 1.8s ease-in-out infinite;
 }
-.pick-hint svg{width:14px;height:14px}
+.pick-hint svg{width:13px;height:13px}
 @keyframes hintFloat{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,-3px)}}
-.preview.picking{border-color:var(--primary);box-shadow:0 0 0 4px rgba(37,99,235,.16)}
-.preview.picking #screenshot{cursor:crosshair !important}
-.preview.picking::after{
+.vp-preview.picking{border-color:var(--primary);box-shadow:0 0 0 4px rgba(37,99,235,.16)}
+.vp-preview.picking .vp-img{cursor:crosshair !important}
+.vp-preview.picking::after{
   content:"";position:absolute;inset:0;pointer-events:none;border-radius:11px;
   box-shadow:inset 0 0 0 2px rgba(37,99,235,.55);animation:pickGlow 1.6s ease-in-out infinite;
 }
@@ -251,25 +231,40 @@ details.fold>summary:hover{background:#fafbfd}
   70%{opacity:1}
   100%{opacity:0;transform:scale(1)}
 }
-.viewer .hint{margin-top:9px}
-details.read{margin-top:10px;border-top:1px solid var(--border);padding-top:4px}
-details.read>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--text-2);padding:7px 0;user-select:none}
-details.read>summary:hover{color:var(--primary-600)}
-.subhead{font-size:12.5px;color:var(--muted);font-weight:600;margin:10px 0 6px}
-.output{
-  white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow:auto;
-  background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:11px 12px;
-  font:12px/1.6 ui-monospace,Consolas,monospace;color:var(--text-2);
-}
+.vp-controls{margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.vp-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:26px}
+.hint-inline{font-size:11.5px;color:var(--faint)}
+.picked-mini,.confirm-mini{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#065f46;min-width:0;animation:pickedIn .3s var(--ease) both}
+.confirm-mini{color:#1e40af}
+.picked-mini-text,.confirm-mini-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-check{width:16px;height:16px;flex:none;border-radius:50%;background:#10b981;color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700}
+.confirm-mini .mini-check{background:#2563eb}
+.picked-sel{color:#047857;opacity:.85;word-break:break-all;font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11px;line-height:1.45;margin-top:-2px}
+.vp-content{min-height:50px;padding:8px 10px;font-size:13px}
+.vp-msg{font-size:12px;line-height:1.45;padding:6px 9px;border-radius:8px;border:1px solid transparent;word-break:break-word;animation:pickedIn .25s var(--ease) both}
+.vp-msg.ok{background:var(--ok-bg);border-color:var(--ok-border);color:#065f46}
+.vp-msg.error{background:var(--err-bg);border-color:var(--err-border);color:#991b1b}
+.vp-msg.warn{background:var(--warn-bg);border-color:var(--warn-border);color:#92400e}
+.vp-msg.info{background:var(--primary-50);border-color:var(--primary-100);color:#1e40af}
+.vp-read{margin-top:1px}
+.vp-read>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);padding:5px 0;user-select:none}
+.vp-read>summary:hover{color:var(--primary-600)}
+.vp-text{max-height:15vh;margin-top:4px}
 
 /* ---------- 响应式 ---------- */
-@media (max-width:980px){
-  .topbar{padding:10px 16px}
-  .layout{grid-template-columns:1fr;padding:0 14px;margin-top:14px}
-  .main{order:1;position:static}
-  .sidebar{order:2}
-  .preview{max-height:62vh}
-  .conn{display:none}
+@media (max-width:1080px){
+  .layout{grid-template-columns:1fr}
+  .sidebar{position:static;order:2}
+  .main{order:1}
+  .vp-grid{grid-template-columns:1fr}
+  .vp-preview{max-height:60vh}
+}
+@media (max-width:560px){
+  .topbar{padding:10px 14px}
+  .brand p{display:none}
+  .layout{padding:0 12px}
+  .vp-card{padding:12px}
+  .vp-grid{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
@@ -280,141 +275,146 @@ details.read>summary:hover{color:var(--primary-600)}
 <header class="topbar">
   <div class="brand">
     <span class="logo" aria-hidden="true">
-      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"/><path d="M13 13l6 6"/></svg>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="13" height="12" rx="2.5"/><path d="M8.5 20h13"/><path d="M15 8h6.5v12"/></svg>
     </span>
     <div>
-      <h1>网页操作台</h1>
-      <p>选中输入框 · 写入内容 · 一键导入实时页面</p>
+      <h1>网页操作台 · 多视口</h1>
+      <p>多开实时视口 · 各自选取输入框 · 一键导入 · 确认提交</p>
     </div>
   </div>
-  <div class="conn" id="conn"><span class="dot"></span><span id="connText">未连接网页</span></div>
+  <div class="top-actions">
+    <div class="conn" id="conn"><span class="dot"></span><span id="connText">尚未打开视口</span></div>
+    <button id="addVpBtn" class="btn primary" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      新建视口
+    </button>
+  </div>
 </header>
 
 <main class="layout">
   <aside class="sidebar">
-    <!-- 1. 网页连接 -->
-    <section class="card">
-      <div class="card-title"><span class="idx">1</span>网页连接</div>
-      <div class="url-row">
-        <input id="url" type="url" placeholder="https://example.com" value="https://example.com" aria-label="网址">
-        <button id="open" class="btn primary" type="button">打开网页</button>
-      </div>
-      <div class="row2"><button id="refresh" class="btn ghost" type="button" disabled>重新读取页面</button></div>
-      <div id="status" class="status info" role="status" aria-live="polite"><span class="s-ico" id="statusIco"></span><span id="statusText">尚未连接网页</span></div>
-    </section>
-
-    <!-- 2. 导入到输入框（主流程） -->
+    <!-- 批量导入与确认 -->
     <section class="card card-primary">
-      <div class="card-title"><span class="idx">2</span>导入到输入框<span class="pill">选中 → 写入 → 导入</span></div>
-      <ol class="steps">
-        <li class="step" id="stepPick">
-          <span class="step-num">1</span>
-          <div class="step-head">选取输入框<span class="mini">在右侧画面中点选</span></div>
-          <button id="pickBtn" class="btn soft" type="button" disabled>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
-            <span id="pickBtnText">选取网页输入框</span>
-          </button>
-          <div id="pickedBox" class="picked hidden">
-            <div class="picked-top">
-              <span class="picked-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
-              <span class="picked-name" id="pickedName">已选中输入框</span>
-            </div>
-            <div class="picked-sel" id="pickedSel"></div>
-            <div class="badges hidden" id="pickedBadges"></div>
-          </div>
-        </li>
-        <li class="step" id="stepValue">
-          <span class="step-num">2</span>
-          <div class="step-head">写入要导入的内容</div>
-          <textarea id="importValue" placeholder="输入要导入到该输入框的文字…" aria-label="要导入的内容" disabled></textarea>
-          <div class="hint"><span class="kbd">Enter</span> 直接导入 · <span class="kbd">Shift</span>+<span class="kbd">Enter</span> 换行</div>
-        </li>
-        <li class="step" id="stepRun">
-          <span class="step-num">3</span>
-          <div class="step-head">导入到选中的输入框</div>
-          <button id="importBtn" class="btn primary lg" type="button" disabled>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-            <span id="importBtnText">导入到输入框</span>
-          </button>
-        </li>
-      </ol>
-      <div id="importResult" class="result hidden" role="alert"></div>
+      <div class="card-title"><span class="idx">1</span>批量导入与确认<span class="pill">多视口同步</span></div>
+      <div id="vpSummary" class="vp-summary"></div>
+      <div class="act-stack">
+        <button id="importAllBtn" class="btn primary lg" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+          <span id="importAllText">一键导入全部内容</span>
+        </button>
+        <button id="confirmAllBtn" class="btn success lg" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span id="confirmAllText">确认（点击各视口选取的确认按钮）</span>
+        </button>
+      </div>
+      <div id="globalResult" class="result hidden" role="alert"></div>
+      <div id="status" class="status info" role="status" aria-live="polite"><span class="s-ico" id="statusIco"></span><span id="statusText">尚未打开视口</span></div>
     </section>
 
-    <!-- 3. 批量填写字段 -->
+    <!-- 当前视口工具 -->
     <section class="card">
-      <div class="card-title"><span class="idx">3</span>批量填写字段<span class="pill">按顺序写入</span></div>
-      <p class="hint" style="margin:-4px 0 10px">每个字段点「选取输入框」后在右侧画面点目标输入框；内容非空的行会按顺序导入，密码内容隐藏显示。</p>
-      <div id="fields"></div>
-      <div class="fieldActions">
-        <button id="addField" class="btn ghost" type="button">+ 添加字段</button>
-        <button id="fillFields" class="btn primary" type="button" disabled>批量导入</button>
-      </div>
-    </section>
+      <div class="card-title"><span class="idx">2</span>当前视口工具<span class="pill" id="activeVpPill">视口 1</span></div>
+      <label class="fld" for="activeVp">作用于视口</label>
+      <select id="activeVp"></select>
 
-    <!-- 单步操作 -->
-    <details class="card fold">
-      <summary>单步操作
-        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-      </summary>
-      <div class="fold-body">
-        <label class="fld" for="kind">动作</label>
-        <select id="kind"><option value="click">点击元素</option><option value="fill">填写输入框</option><option value="press">按键</option><option value="select">下拉选择</option></select>
-        <label class="fld" for="selector">CSS 选择器</label>
-        <input id="selector" class="mono" placeholder="例如 input[name='q']" autocomplete="off">
-        <label class="fld" for="value">填写内容 / 按键 / 选项文字（点击可留空）</label>
-        <input id="value" placeholder="搜索词 / Enter / 上海" autocomplete="off">
-        <button id="run" class="btn soft lg" type="button" style="margin-top:10px" disabled>执行操作</button>
-      </div>
-    </details>
+      <details class="fold-inner">
+        <summary>批量填写字段</summary>
+        <div class="fold-body">
+          <p class="hint" style="margin:2px 0 8px">对当前视口生效。每行可点「选取输入框」后在画面中点选；内容非空的行按顺序导入。</p>
+          <div id="fields"></div>
+          <div class="fieldActions">
+            <button id="addField" class="btn ghost" type="button">+ 添加字段</button>
+            <button id="fillFields" class="btn primary" type="button" disabled>批量导入</button>
+          </div>
+        </div>
+      </details>
 
-    <!-- 自动化脚本 -->
-    <details class="card fold">
-      <summary>自动化脚本
-        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-      </summary>
-      <div class="fold-body">
-        <textarea id="script" class="mono" spellcheck="false" style="min-height:120px">[
+      <details class="fold-inner">
+        <summary>单步操作</summary>
+        <div class="fold-body">
+          <label class="fld" for="kind">动作</label>
+          <select id="kind"><option value="click">点击元素</option><option value="fill">填写输入框</option><option value="press">按键</option><option value="select">下拉选择</option></select>
+          <label class="fld" for="selector">CSS 选择器</label>
+          <input id="selector" class="mono" placeholder="例如 input[name='q']" autocomplete="off">
+          <label class="fld" for="value">填写内容 / 按键 / 选项文字（点击可留空）</label>
+          <input id="value" placeholder="搜索词 / Enter / 上海" autocomplete="off">
+          <button id="run" class="btn soft lg" type="button" style="margin-top:10px" disabled>执行操作</button>
+        </div>
+      </details>
+
+      <details class="fold-inner">
+        <summary>自动化脚本</summary>
+        <div class="fold-body">
+          <textarea id="script" class="mono" spellcheck="false" style="min-height:110px">[
   { "type": "fill", "selector": "input[name='q']", "value": "hello" },
   { "type": "press", "selector": "input[name='q']", "key": "Enter" },
   { "type": "wait", "ms": 1200 }
 ]</textarea>
-        <p class="hint">支持 navigate、click、fill、select、press、wait。每次最多 30 步；iframe 内元素用 <span class="mono">#frame &gt;&gt;&gt; input</span> 写法。</p>
-        <button id="runScript" class="btn soft lg" type="button" style="margin-top:10px" disabled>运行脚本</button>
-      </div>
-    </details>
+          <p class="hint">支持 navigate、click、fill、select、press、wait。每次最多 30 步；iframe 内元素用 <span class="mono">#frame &gt;&gt;&gt; input</span> 写法。</p>
+          <button id="runScript" class="btn soft lg" type="button" style="margin-top:10px" disabled>运行脚本</button>
+        </div>
+      </details>
+    </section>
   </aside>
 
-  <!-- 实时视口 -->
   <section class="main">
-    <div class="card viewer">
-      <div class="viewer-head"><h2>网站实时视口</h2><span class="pill" id="pageTitle">等待连接</span></div>
-      <div id="pageUrl" class="url-line"></div>
-      <div class="preview" id="preview" tabindex="0">
-        <div class="stage" id="stage">
-          <img id="screenshot" alt="网站页面实时画面。点击页面可操作，滚动鼠标可浏览整页" draggable="false">
-          <div class="flash-layer" id="flashLayer"></div>
-          <div class="pick-hint hidden" id="pickHint">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-            点击画面中的输入框
-          </div>
-          <div class="empty" id="emptyState">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="15" rx="3"/><path d="M2 8h20"/><circle cx="5.5" cy="6" r=".6" fill="currentColor"/><circle cx="8" cy="6" r=".6" fill="currentColor"/></svg>
-            打开网页后，这里会显示实时画面
-          </div>
-        </div>
-      </div>
-      <p class="hint">画面每秒自动刷新。开启「选取网页输入框」后点击画面里的输入框即可选中；平时点击画面会同步点击到目标网页，聚焦后可直接键盘输入，滚轮浏览页面。</p>
-      <details class="read">
-        <summary>读取到的页面文字与链接</summary>
-        <h3 class="subhead">页面文字</h3>
-        <div id="content" class="output">连接网页后显示</div>
-        <h3 class="subhead">链接</h3>
-        <div id="links" class="output">暂无链接</div>
-      </details>
-    </div>
+    <div id="vpGrid" class="vp-grid"></div>
   </section>
 </main>
+
+<!-- 视口卡片模板 -->
+<template id="vpTpl">
+  <article class="vp-card">
+    <header class="vp-head">
+      <span class="vp-badge"></span>
+      <span class="pill vp-title">等待连接</span>
+      <button type="button" class="vp-close btn tiny ghost" data-act="close" title="关闭此视口">关闭</button>
+    </header>
+    <div class="vp-urlrow">
+      <input class="vp-url" type="url" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-label="网址">
+      <button type="button" class="vp-open btn primary tiny" data-act="open">打开</button>
+      <button type="button" class="vp-refresh btn ghost tiny" data-act="refresh" disabled>刷新</button>
+    </div>
+    <div class="vp-preview preview">
+      <div class="stage">
+        <img class="vp-img" alt="网站页面实时画面" draggable="false">
+        <div class="flash-layer"></div>
+        <div class="pick-hint hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          <span class="pick-hint-text">点击画面中的输入框</span>
+        </div>
+        <div class="empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="15" rx="3"/><path d="M2 8h20"/><circle cx="5.5" cy="6" r=".6" fill="currentColor"/><circle cx="8" cy="6" r=".6" fill="currentColor"/></svg>
+          打开网页后，这里会显示实时画面
+        </div>
+      </div>
+    </div>
+    <div class="vp-controls">
+      <div class="vp-line">
+        <button type="button" class="vp-pick-input btn soft tiny" data-act="pick-input" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+          <span class="pick-input-text">① 选取输入框</span>
+        </button>
+        <div class="picked-mini hidden"><span class="mini-check">✓</span><span class="picked-mini-text"></span></div>
+      </div>
+      <div class="picked-sel hidden"></div>
+      <textarea class="vp-content" rows="2" placeholder="② 输入要导入到该视口输入框的内容…" aria-label="要导入的内容" disabled></textarea>
+      <div class="vp-line">
+        <button type="button" class="vp-import btn soft tiny" data-act="import-one" disabled>导入此视口</button>
+        <span class="hint-inline">Enter 快捷导入 · 多个视口填好后点左侧「一键导入全部内容」</span>
+      </div>
+      <div class="vp-line">
+        <button type="button" class="vp-pick-confirm btn ghost tiny" data-act="pick-confirm" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span class="pick-confirm-text">③ 选取确认按钮</span>
+        </button>
+        <div class="confirm-mini hidden"><span class="mini-check">✓</span><span class="confirm-mini-text"></span></div>
+      </div>
+      <div class="vp-msg hidden"></div>
+      <details class="vp-read"><summary>页面文字</summary><div class="output vp-text">连接后显示</div></details>
+    </div>
+  </article>
+</template>
 
 <textarea id="typeProxy" aria-label="向网站输入内容" autocomplete="off" autocapitalize="off" spellcheck="false" style="position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0"></textarea>
 
@@ -422,62 +422,42 @@ details.read>summary:hover{color:var(--primary-600)}
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var state = { pageId: null, picking: null, selected: null, imgW: 1440, imgH: 900, polling: false, busy: false };
+  var IMG_W = 1440, IMG_H = 900;
+  var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false };
 
   // ---------- 图标 ----------
   var ICONS = {
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".8" fill="currentColor"/></svg>',
     ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9"/></svg>',
-    error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2"/><circle cx="12" cy="16.3" r=".9" fill="currentColor"/></svg>'
+    error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2"/><circle cx="12" cy="16.3" r=".9" fill="currentColor"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20H2z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".9" fill="currentColor"/></svg>'
   };
   function setStatus(text, type) {
     type = type || 'info';
-    var el = $('status');
-    el.className = 'status ' + type;
+    $('status').className = 'status ' + type;
     $('statusIco').innerHTML = ICONS[type] || ICONS.info;
     $('statusText').textContent = text;
   }
-  function showResult(type, text) {
-    var el = $('importResult');
+  function showGlobalResult(type, text) {
+    var el = $('globalResult');
     if (!type || !text) { el.className = 'result hidden'; el.innerHTML = ''; return; }
     el.className = 'result ' + type;
-    el.innerHTML = (type === 'ok' ? ICONS.ok : ICONS.error);
+    el.innerHTML = ICONS[type] || ICONS.ok;
     var span = document.createElement('span');
     span.textContent = text;
     el.appendChild(span);
   }
-
-  // ---------- 通用 ----------
+  function setVpMsg(vp, type, text) {
+    var el = vp.el.msg;
+    if (!type || !text) { el.className = 'vp-msg hidden'; el.textContent = ''; return; }
+    el.className = 'vp-msg ' + type;
+    el.textContent = text;
+  }
   async function api(path, data) {
     var r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) throw new Error(j.error || ('请求失败（' + r.status + '）'));
     return j;
-  }
-  function setBusy(v) {
-    state.busy = v;
-    updateButtons();
-  }
-  function updateButtons() {
-    var connected = !!state.pageId && !state.busy;
-    $('open').disabled = state.busy;
-    $('refresh').disabled = !state.pageId || state.busy;
-    $('pickBtn').disabled = !connected;
-    $('importValue').disabled = !state.pageId || state.busy;
-    $('importBtn').disabled = !connected || !$('importValue').value.trim();
-    $('fillFields').disabled = !connected;
-    $('run').disabled = !connected;
-    $('runScript').disabled = !connected;
-    Array.prototype.forEach.call(document.querySelectorAll('.fieldRow'), function (row) {
-      Array.prototype.forEach.call(row.querySelectorAll('button,input'), function (el) { el.disabled = state.busy; });
-    });
-    $('pickBtn').classList.toggle('active', !!(state.picking && state.picking.type === 'main'));
-    $('pickBtnText').textContent = state.picking && state.picking.type === 'main' ? '选取中…请在右侧画面点击' : '选取网页输入框';
-  }
-  function updateConn() {
-    var on = !!state.pageId;
-    $('conn').classList.toggle('on', on);
-    $('connText').textContent = on ? ('已连接 · ' + ($('pageTitle').textContent || '')) : '未连接网页';
   }
   function describeElement(el) {
     el = el || {};
@@ -485,279 +465,517 @@ details.read>summary:hover{color:var(--primary-600)}
     var kind = el.tag === 'select' ? '下拉框' : el.tag === 'textarea' ? '多行文本框' : (el.tag && el.tag !== 'input') ? '文本编辑框' : '输入框';
     return label ? '“' + label + '”' + kind : kind;
   }
+  function elementName(el) { el = el || {}; return el.label || el.name || el.placeholder || ''; }
+  function vpByVid(vid) { for (var i = 0; i < state.viewports.length; i++) if (state.viewports[i].vid === vid) return state.viewports[i]; return null; }
+  function activeVp() { return vpByVid(state.activeVid) || state.viewports[0] || null; }
+  function activeVpConnected() { var vp = activeVp(); return !!(vp && vp.id); }
 
-  // ---------- 渲染 ----------
-  function render(data) {
-    if (!data) return;
-    if (data.title !== undefined) $('pageTitle').textContent = data.title || '无标题';
-    if (data.url !== undefined) $('pageUrl').textContent = data.url || '';
-    if (data.text !== undefined) $('content').textContent = data.text || '(页面没有可读正文)';
-    if (data.links !== undefined) $('links').textContent = (data.links || []).map(function (x) { return (x.text || '(无文字)') + '\n' + x.href; }).join('\n\n') || '暂无链接';
-    if (data.imageWidth) state.imgW = data.imageWidth;
-    if (data.imageHeight) state.imgH = data.imageHeight;
-    if (data.screenshot) setScreenshot(data.screenshot);
-    updateConn();
-  }
-  function setScreenshot(b64) {
-    var img = $('screenshot');
-    img.src = 'data:image/jpeg;base64,' + b64;
-    img.classList.add('has-img');
-    $('emptyState').classList.add('hidden');
-  }
-
-  // ---------- 选取模式 ----------
-  function setPicking(target) {
-    state.picking = target || null;
-    $('preview').classList.toggle('picking', !!target);
-    $('pickHint').classList.toggle('hidden', !target);
-    updateButtons();
-  }
-  function renderSelected() {
-    var box = $('pickedBox'), sel = state.selected;
-    var isPassword = !!(sel && sel.element && sel.element.type === 'password');
-    $('importValue').classList.toggle('secret', isPassword);
-    if (!sel) {
-      box.classList.add('hidden');
-      $('pickedName').textContent = ''; $('pickedSel').textContent = '';
-      $('pickedBadges').classList.add('hidden'); $('pickedBadges').innerHTML = '';
-      return;
-    }
-    box.classList.remove('hidden');
-    $('pickedName').textContent = '已选中：' + describeElement(sel.element);
-    $('pickedSel').textContent = sel.selector;
-    var badges = $('pickedBadges'), html = '';
-    if (isPassword) html += '<span class="badge">密码框 · 侧边栏内容隐藏显示</span>';
-    if (sel.element && sel.element.readonly) html += '<span class="badge">只读输入框 · 导入时会临时解除只读</span>';
-    if (sel.element && sel.element.disabled) html += '<span class="badge">禁用状态 · 可能无法写入</span>';
-    if (sel.element && sel.element.tag === 'select') html += '<span class="badge">下拉框 · 导入内容会匹配选项文字</span>';
-    badges.innerHTML = html;
-    badges.classList.toggle('hidden', !html);
-  }
-  function stepStates() {
-    var hasSel = !!state.selected;
-    var hasVal = $('importValue').value.trim().length > 0;
-    $('stepPick').className = 'step ' + (hasSel ? 'done' : (state.picking && state.picking.type === 'main' ? 'active' : ''));
-    $('stepValue').className = 'step ' + (hasVal ? 'done' : (hasSel ? 'active' : ''));
-    $('stepRun').className = 'step ' + (hasVal && !state.busy ? 'active' : (hasVal ? 'done' : ''));
-  }
-
-  async function pickAt(x, y) {
-    var target = state.picking;
-    if (!target || !state.pageId) return;
-    try {
-      var result = await api('/api/pick-selector', { id: state.pageId, x: x, y: y });
-      setPicking(null);
-      if (target.type === 'main') {
-        state.selected = { selector: result.selector, element: result.element || {} };
-        renderSelected();
-        showResult('', '');
-        setStatus('已选中' + describeElement(result.element) + '，请在「2 写入要导入的内容」填写后点导入', 'ok');
-        $('importValue').focus();
-      } else if (target.type === 'row' && target.row) {
-        var row = target.row;
-        row.querySelector('.fieldSelector').value = result.selector;
-        setRowState(row, 'ok', '已选取' + describeElement(result.element));
-        var name = row.querySelector('.fieldName').value || '此字段';
-        setStatus('已为“' + name + '”选取输入框，填写内容后点「批量导入」', 'ok');
-        row.querySelector('.fieldValue').focus();
-      }
-      stepStates();
-      updateButtons();
-    } catch (err) {
-      // 保持选取模式，允许用户直接再点一次
-      setStatus('选取失败：' + err.message, 'error');
-    }
-  }
-
-  // ---------- 导入（主流程） ----------
-  async function doImport() {
-    if (state.busy) return;
-    if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
-    var value = $('importValue').value;
-    if (!value.trim()) { setStatus('请输入要导入的内容', 'error'); $('importValue').focus(); return; }
-    var selected = state.selected;
-    setBusy(true);
-    $('importBtnText').textContent = '正在导入…';
-    var btn = $('importBtn');
-    btn.insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
-    setStatus(selected ? ('正在把内容导入到' + describeElement(selected.element) + '…') : '未指定输入框，将导入到当前焦点输入框…', 'info');
-    try {
-      var data = await api('/api/import', {
-        id: state.pageId,
-        selector: selected ? selected.selector : '',
-        value: value,
-        name: selected ? ((selected.element && (selected.element.label || selected.element.name || selected.element.placeholder)) || '输入框') : '输入框'
-      });
-      render(data);
-      if (data.filled && data.filled.rect) flashRects([data.filled.rect]);
-      var targetName = selected ? describeElement(selected.element) : (data.filled && data.filled.name && data.filled.name !== '输入框' ? '“' + data.filled.name + '”输入框' : '当前输入框');
-      var partial = data.filled && data.filled.complete === false;
-      var summary = '已导入到' + targetName + '（' + value.length + ' 个字符）' + (partial ? '，网页只接受了部分内容' : '');
-      showResult('ok', summary);
-      setStatus(partial ? '已写入（网页限制了部分内容）' : '导入成功', 'ok');
-    } catch (err) {
-      showResult('error', err.message);
-      setStatus('导入失败：' + err.message, 'error');
-    } finally {
-      var sp = btn.querySelector('.spin'); if (sp) sp.remove();
-      $('importBtnText').textContent = '导入到输入框';
-      setBusy(false);
-      stepStates();
-    }
-  }
-
-  // ---------- 高亮反馈 ----------
-  function flashRects(rects) {
-    var img = $('screenshot'), layer = $('flashLayer');
-    if (!img.classList.contains('has-img')) return;
-    var ir = img.getBoundingClientRect(), lr = layer.getBoundingClientRect();
-    rects.forEach(function (r) {
-      if (!r || !r.width || !r.height) return;
-      var box = document.createElement('div');
-      box.className = 'flash-box';
-      box.style.left = (ir.left - lr.left + r.x / state.imgW * ir.width) + 'px';
-      box.style.top = (ir.top - lr.top + r.y / state.imgH * ir.height) + 'px';
-      box.style.width = Math.max(8, r.width / state.imgW * ir.width) + 'px';
-      box.style.height = Math.max(8, r.height / state.imgH * ir.height) + 'px';
-      layer.appendChild(box);
-      setTimeout(function () { box.remove(); }, 1750);
+  // ---------- 按钮状态 ----------
+  function setBusy(v) { state.busy = v; updateButtons(); }
+  function updateButtons() {
+    var busy = state.busy;
+    $('addVpBtn').disabled = busy;
+    $('activeVp').disabled = busy;
+    $('importAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.content.trim(); });
+    $('confirmAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.confirmBtn; });
+    $('addField').disabled = busy;
+    $('fillFields').disabled = busy || !activeVpConnected();
+    $('run').disabled = busy || !activeVpConnected();
+    $('runScript').disabled = busy || !activeVpConnected();
+    state.viewports.forEach(function (vp) {
+      var has = !!vp.id;
+      vp.el.openBtn.disabled = busy;
+      vp.el.urlInput.disabled = busy;
+      vp.el.refreshBtn.disabled = busy || !has;
+      vp.el.pickInputBtn.disabled = busy || !has;
+      vp.el.pickConfirmBtn.disabled = busy || !has;
+      vp.el.content.disabled = busy || !has;
+      vp.el.importBtn.disabled = busy || !has || !vp.content.trim();
+      vp.el.closeBtn.disabled = busy || state.viewports.length <= 1;
+      vp.el.pickInputBtn.classList.toggle('active', vp.picking === 'input');
+      vp.el.pickConfirmBtn.classList.toggle('active', vp.picking === 'button');
+      vp.el.pickInputText.textContent = vp.picking === 'input' ? '选取中…点击画面里的输入框' : '① 选取输入框';
+      vp.el.pickConfirmText.textContent = vp.picking === 'button' ? '选取中…点击画面里的按钮' : '③ 选取确认按钮';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.fieldRow'), function (row) {
+      Array.prototype.forEach.call(row.querySelectorAll('button,input'), function (el) { el.disabled = busy; });
     });
   }
+  function updateConn() {
+    var total = state.viewports.length;
+    var on = state.viewports.filter(function (v) { return !!v.id; }).length;
+    $('conn').classList.toggle('on', on > 0);
+    $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口') : '尚未打开视口';
+  }
+  function updateActiveSelect() {
+    var sel = $('activeVp');
+    sel.innerHTML = '';
+    state.viewports.forEach(function (vp) {
+      var o = document.createElement('option');
+      o.value = String(vp.vid);
+      o.textContent = '视口 ' + vp.vid + (vp.id ? '（' + (vp.title || '已连接') + '）' : '（未打开）');
+      sel.appendChild(o);
+    });
+    var a = activeVp();
+    if (a) sel.value = String(a.vid);
+    $('activeVpPill').textContent = a ? ('视口 ' + a.vid) : '—';
+  }
 
-  // ---------- 网页连接 ----------
-  $('open').addEventListener('click', async function () {
+  // ---------- 摘要 ----------
+  function renderSummary() {
+    var box = $('vpSummary');
+    box.innerHTML = '';
+    state.viewports.forEach(function (vp) {
+      var row = document.createElement('div');
+      row.className = 'sum-row' + (vp.vid === state.activeVid ? ' active' : '');
+      var badge = document.createElement('span'); badge.className = 'vp-badge sm'; badge.textContent = '视口 ' + vp.vid;
+      var text = document.createElement('span'); text.className = 'sum-text';
+      var parts = [];
+      parts.push(vp.id ? '已连接' : '未打开');
+      parts.push(vp.selected ? ('输入框：' + describeElement(vp.selected.element)) : '未选输入框');
+      parts.push(vp.content.trim() ? ('内容 ' + vp.content.length + ' 字') : '未填内容');
+      parts.push(vp.confirmBtn ? ('确认按钮：' + (vp.confirmBtn.label || '已选')) : '未选确认按钮');
+      text.textContent = parts.join(' · ');
+      var dot = document.createElement('span');
+      dot.className = 'sum-dot' + (vp.id && vp.content.trim() ? ' ready' : '');
+      row.appendChild(badge); row.appendChild(text); row.appendChild(dot);
+      row.addEventListener('click', function () { setActive(vp); vp.el.card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+      box.appendChild(row);
+    });
+  }
+  function setActive(vp) {
+    if (!vp) return;
+    state.activeVid = vp.vid;
+    state.viewports.forEach(function (v) { v.el.card.classList.toggle('active', v.vid === vp.vid); });
+    $('activeVp').value = String(vp.vid);
+    $('activeVpPill').textContent = '视口 ' + vp.vid;
+    renderSummary();
+  }
+
+  // ---------- 视口渲染 ----------
+  function applyData(vp, data) {
+    if (!data) return;
+    if (data.title !== undefined) { vp.title = data.title || ''; vp.el.title.textContent = data.title || '无标题'; }
+    if (data.url !== undefined) { vp.pageUrl = data.url || ''; vp.el.title.title = vp.pageUrl; }
+    if (data.text !== undefined) vp.el.readText.textContent = data.text || '(页面没有可读正文)';
+    if (data.screenshot) setShot(vp, data.screenshot);
+    updateConn();
+    renderSummary();
+  }
+  function setShot(vp, b64) {
+    vp.el.img.src = 'data:image/jpeg;base64,' + b64;
+    vp.el.img.classList.add('has-img');
+    vp.el.empty.classList.add('hidden');
+  }
+  function renderPicked(vp) {
+    var sel = vp.selected;
+    vp.el.pickedMini.classList.toggle('hidden', !sel);
+    vp.el.pickedSel.classList.toggle('hidden', !sel);
+    vp.el.pickedMiniText.textContent = sel ? ('已选中：' + describeElement(sel.element)) : '';
+    vp.el.pickedSel.textContent = sel ? sel.selector : '';
+    var c = vp.confirmBtn;
+    vp.el.confirmMini.classList.toggle('hidden', !c);
+    vp.el.confirmMiniText.textContent = c ? ('确认按钮：' + (c.label || c.selector)) : '';
+  }
+  function applyPickingUI(vp) {
+    var p = vp.picking;
+    vp.el.preview.classList.toggle('picking', !!p);
+    vp.el.pickHint.classList.toggle('hidden', !p);
+    vp.el.pickHintText.textContent = p === 'button' ? '点击画面中的按钮（确认 / 提交 / 登录）' : '点击画面中的输入框';
+  }
+  function flashRect(vp, r) {
+    if (!r || !r.width || !r.height) return;
+    var img = vp.el.img, layer = vp.el.flashLayer;
+    if (!img.classList.contains('has-img')) return;
+    var ir = img.getBoundingClientRect(), lr = layer.getBoundingClientRect();
+    var box = document.createElement('div');
+    box.className = 'flash-box';
+    box.style.left = (ir.left - lr.left + r.x / IMG_W * ir.width) + 'px';
+    box.style.top = (ir.top - lr.top + r.y / IMG_H * ir.height) + 'px';
+    box.style.width = Math.max(8, r.width / IMG_W * ir.width) + 'px';
+    box.style.height = Math.max(8, r.height / IMG_H * ir.height) + 'px';
+    layer.appendChild(box);
+    setTimeout(function () { box.remove(); }, 1750);
+  }
+
+  // ---------- 视口创建 / 打开 / 关闭 ----------
+  function addViewport(url) {
+    var vid = state.nextVid++;
+    var card = $('vpTpl').content.firstElementChild.cloneNode(true);
+    card.dataset.vid = String(vid);
+    $('vpGrid').appendChild(card);
+    var q = function (s) { return card.querySelector(s); };
+    var vp = {
+      vid: vid, id: null, title: '', pageUrl: '', selected: null, confirmBtn: null, content: '', picking: null, hoverAt: 0,
+      el: {
+        card: card, badge: q('.vp-badge'), title: q('.vp-title'), closeBtn: q('.vp-close'),
+        urlInput: q('.vp-url'), openBtn: q('.vp-open'), refreshBtn: q('.vp-refresh'),
+        preview: q('.vp-preview'), img: q('.vp-img'), flashLayer: q('.flash-layer'),
+        pickHint: q('.pick-hint'), pickHintText: q('.pick-hint-text'), empty: q('.empty'),
+        pickInputBtn: q('.vp-pick-input'), pickInputText: q('.pick-input-text'), pickedMini: q('.picked-mini'), pickedMiniText: q('.picked-mini-text'), pickedSel: q('.picked-sel'),
+        content: q('.vp-content'), importBtn: q('.vp-import'),
+        pickConfirmBtn: q('.vp-pick-confirm'), pickConfirmText: q('.pick-confirm-text'), confirmMini: q('.confirm-mini'), confirmMiniText: q('.confirm-mini-text'),
+        msg: q('.vp-msg'), readText: q('.vp-text')
+      }
+    };
+    vp.el.badge.textContent = '视口 ' + vid;
+    vp.el.urlInput.value = url || 'https://example.com';
+    state.viewports.push(vp);
+    updateActiveSelect();
+    setActive(vp);
+    updateButtons();
+    updateConn();
+    return vp;
+  }
+
+  async function openVp(vp) {
     if (state.busy) return;
-    var url = $('url').value.trim();
-    if (!url) { setStatus('请输入要打开的网址', 'error'); return; }
+    var url = vp.el.urlInput.value.trim();
+    if (!url) { setVpMsg(vp, 'error', '请输入要打开的网址'); return; }
     setBusy(true);
-    setStatus('正在打开网页…', 'info');
-    var old = state.pageId;
+    vp.el.openBtn.textContent = '打开中…';
+    setVpMsg(vp, 'info', '正在打开网页…');
+    var oldId = vp.id;
     try {
       var data = await api('/api/open', { url: url });
-      if (old) api('/api/close', { id: old }).catch(function () {});
-      state.pageId = data.id;
-      state.selected = null;
-      setPicking(null);
-      renderSelected();
-      showResult('', '');
-      $('importValue').value = '';
-      render(data);
-      setStatus('已连接：' + (data.title || url), 'ok');
+      if (oldId) api('/api/close', { id: oldId }).catch(function () {});
+      vp.id = data.id;
+      vp.selected = null; vp.confirmBtn = null; vp.content = ''; vp.picking = null;
+      vp.el.content.value = '';
+      vp.el.urlInput.value = data.url || url;
+      vp.el.img.classList.remove('has-img');
+      vp.el.empty.classList.remove('hidden');
+      renderPicked(vp); applyPickingUI(vp);
+      applyData(vp, data);
+      setVpMsg(vp, 'ok', '已连接：' + (data.title || url) + '，可开始选取输入框');
+      updateActiveSelect();
     } catch (e) {
-      setStatus('打开失败：' + e.message, 'error');
+      setVpMsg(vp, 'error', '打开失败：' + e.message);
     } finally {
+      vp.el.openBtn.textContent = '打开';
       setBusy(false);
-      stepStates();
     }
-  });
+  }
 
-  $('refresh').addEventListener('click', async function () {
-    if (state.busy || !state.pageId) return;
+  async function refreshVp(vp) {
+    if (state.busy || !vp.id) return;
     setBusy(true);
-    setStatus('正在重新读取页面…', 'info');
     try {
-      render(await api('/api/read', { id: state.pageId }));
-      setStatus('已重新读取页面', 'ok');
-    } catch (e) {
-      setStatus('读取失败：' + e.message, 'error');
-    } finally { setBusy(false); }
-  });
+      applyData(vp, await api('/api/read', { id: vp.id }));
+      setVpMsg(vp, 'ok', '已刷新页面画面');
+    } catch (e) { setVpMsg(vp, 'error', '刷新失败：' + e.message); }
+    finally { setBusy(false); }
+  }
 
-  // ---------- 主流程交互 ----------
-  $('pickBtn').addEventListener('click', function () {
+  function closeVp(vp) {
+    if (state.busy || state.viewports.length <= 1) return;
+    if (vp.id) api('/api/close', { id: vp.id }).catch(function () {});
+    vp.el.card.remove();
+    state.viewports = state.viewports.filter(function (v) { return v !== vp; });
+    if (state.activeVid === vp.vid) setActive(state.viewports[state.viewports.length - 1]);
+    updateActiveSelect(); renderSummary(); updateButtons(); updateConn();
+  }
+
+  // ---------- 选取 ----------
+  function togglePick(vp, kind) {
     if (state.busy) return;
-    if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
-    if (state.picking && state.picking.type === 'main') { setPicking(null); setStatus('已取消选取', 'info'); stepStates(); return; }
-    setPicking({ type: 'main' });
-    setStatus('请在右侧实时画面中点击要导入的输入框（按 Esc 取消）', 'info');
-    stepStates();
-  });
+    if (!vp.id) { setVpMsg(vp, 'error', '请先打开该视口的网页'); return; }
+    var next = vp.picking === kind ? null : kind;
+    state.pendingRow = null;
+    state.viewports.forEach(function (v) { if (v !== vp) { v.picking = null; applyPickingUI(v); } });
+    vp.picking = next;
+    applyPickingUI(vp);
+    updateButtons();
+    if (next) setVpMsg(vp, 'info', kind === 'input' ? ('请在「视口 ' + vp.vid + '」画面中点击要导入的输入框（按 Esc 取消）') : ('请在「视口 ' + vp.vid + '」画面中点击确认/提交按钮，如「确认」「登录」（按 Esc 取消）'));
+    else setVpMsg(vp, '', '');
+  }
 
-  $('importValue').addEventListener('input', function () { stepStates(); updateButtons(); });
-  $('importValue').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      doImport();
-    }
-  });
-  $('importBtn').addEventListener('click', doImport);
-
-  // ---------- 实时画面交互 ----------
-  var img = $('screenshot');
-  img.addEventListener('click', async function (e) {
-    if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
+  async function onImageClick(vp, e) {
+    if (!vp.id) { setVpMsg(vp, 'error', '请先打开该视口的网页'); return; }
+    if (state.busy) return;
+    var img = vp.el.img;
     var rect = img.getBoundingClientRect();
-    var x = Math.round((e.clientX - rect.left) / rect.width * state.imgW);
-    var y = Math.round((e.clientY - rect.top) / rect.height * state.imgH);
-    if (state.picking) { pickAt(x, y); return; }
-    if (state.busy) return;
+    var x = Math.round((e.clientX - rect.left) / rect.width * IMG_W);
+    var y = Math.round((e.clientY - rect.top) / rect.height * IMG_H);
+
+    if (vp.picking === 'input-row') {
+      try {
+        var rr = await api('/api/pick-selector', { id: vp.id, x: x, y: y });
+        vp.picking = null; applyPickingUI(vp);
+        var row = state.pendingRow; state.pendingRow = null;
+        if (row) {
+          row.querySelector('.fieldSelector').value = rr.selector;
+          setRowState(row, 'ok', '已选取' + describeElement(rr.element));
+          row.querySelector('.fieldValue').focus();
+        }
+        setStatus('已为“' + ((row && row.querySelector('.fieldName').value) || '字段') + '”选取输入框，填写内容后点「批量导入」', 'ok');
+        updateButtons();
+      } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
+      return;
+    }
+    if (vp.picking === 'input') {
+      try {
+        var r = await api('/api/pick-selector', { id: vp.id, x: x, y: y });
+        vp.picking = null; applyPickingUI(vp);
+        vp.selected = { selector: r.selector, element: r.element || {} };
+        renderPicked(vp);
+        setVpMsg(vp, 'ok', '已选中' + describeElement(r.element) + '，填写内容后点「导入此视口」或左侧「一键导入全部内容」');
+        vp.el.content.focus();
+        renderSummary(); updateButtons();
+      } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
+      return;
+    }
+    if (vp.picking === 'button') {
+      try {
+        var rb = await api('/api/pick-button', { id: vp.id, x: x, y: y });
+        vp.picking = null; applyPickingUI(vp);
+        vp.confirmBtn = { selector: rb.selector, label: rb.label };
+        renderPicked(vp);
+        setVpMsg(vp, 'ok', '已选取确认按钮：' + (rb.label || rb.selector) + '，导入内容后点左侧「确认」提交并校验');
+        renderSummary(); updateButtons();
+      } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
+      return;
+    }
+    // 普通点击：同步点击到目标网页
     setBusy(true);
-    setStatus('正在点击网页…', 'info');
     try {
-      render(await api('/api/action', { id: state.pageId, action: { type: 'clickAt', x: x, y: y } }));
-      setStatus('点击完成', 'ok');
+      applyData(vp, await api('/api/action', { id: vp.id, action: { type: 'clickAt', x: x, y: y } }));
+    } catch (err) { setVpMsg(vp, 'error', '点击失败：' + err.message); }
+    finally { setBusy(false); $('typeProxy').focus({ preventScroll: true }); }
+  }
+
+  // ---------- 导入（单视口 / 全部） ----------
+  async function importViewport(vp) {
+    try {
+      var data = await api('/api/import', {
+        id: vp.id,
+        selector: vp.selected ? vp.selected.selector : '',
+        value: vp.content,
+        name: vp.selected ? (elementName(vp.selected.element) || '输入框') : '输入框'
+      });
+      applyData(vp, data);
+      if (data.filled && data.filled.rect) flashRect(vp, data.filled.rect);
+      var partial = data.filled && data.filled.complete === false;
+      var label = vp.selected ? describeElement(vp.selected.element) : ((data.filled && data.filled.name && data.filled.name !== '输入框') ? ('“' + data.filled.name + '”输入框') : '输入框');
+      setVpMsg(vp, partial ? 'warn' : 'ok', '已导入到' + label + '（' + vp.content.length + ' 个字符）' + (partial ? '，网页只接受了部分内容' : ''));
+      return { vp: vp, ok: true, partial: !!partial };
     } catch (err) {
-      setStatus('点击失败：' + err.message, 'error');
-    } finally {
-      setBusy(false);
-      $('typeProxy').focus({ preventScroll: true });
+      setVpMsg(vp, 'error', '导入失败：' + err.message);
+      return { vp: vp, ok: false, error: err.message };
+    }
+  }
+
+  async function importOne(vp) {
+    if (state.busy) return;
+    if (!vp.id) { setVpMsg(vp, 'error', '请先打开该视口的网页'); return; }
+    if (!vp.content.trim()) { setVpMsg(vp, 'error', '请先输入要导入的内容'); vp.el.content.focus(); return; }
+    setBusy(true);
+    setStatus('正在向视口 ' + vp.vid + ' 导入内容…', 'info');
+    var r = await importViewport(vp);
+    setStatus(r.ok ? ('视口 ' + vp.vid + ' 导入完成') : ('视口 ' + vp.vid + ' 导入失败：' + r.error), r.ok ? 'ok' : 'error');
+    showGlobalResult(r.ok ? 'ok' : 'error', r.ok ? ('视口 ' + vp.vid + ' 已导入成功') : ('视口 ' + vp.vid + ' 导入失败：' + r.error));
+    setBusy(false);
+  }
+
+  async function importAll() {
+    if (state.busy) return;
+    var targets = state.viewports.filter(function (v) { return v.id && v.content.trim(); });
+    if (!targets.length) { setStatus('请先在至少一个已打开的视口中填写要导入的内容', 'error'); return; }
+    setBusy(true);
+    $('importAllText').textContent = '正在导入…';
+    $('importAllBtn').insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
+    setStatus('正在向 ' + targets.length + ' 个视口同时导入内容…', 'info');
+    var results = await Promise.all(targets.map(function (vp) { return importViewport(vp); }));
+    var okList = results.filter(function (r) { return r.ok; });
+    var failList = results.filter(function (r) { return !r.ok; });
+    var partialList = okList.filter(function (r) { return r.partial; });
+    if (!failList.length) {
+      var msg = '已全部导入成功：' + okList.map(function (r) { return '视口 ' + r.vp.vid; }).join('、');
+      if (partialList.length) msg += '（视口 ' + partialList.map(function (r) { return r.vp.vid; }).join('、') + ' 网页只接受了部分内容）';
+      showGlobalResult(partialList.length ? 'warn' : 'ok', msg);
+      setStatus('全部导入完成' + (partialList.length ? '（部分内容被网页限制）' : '') + '，可点击「确认」提交', partialList.length ? 'info' : 'ok');
+    } else if (okList.length) {
+      showGlobalResult('warn', '成功 ' + okList.length + ' 个（视口 ' + okList.map(function (r) { return r.vp.vid; }).join('、') + '），失败 ' + failList.length + ' 个：' + failList.map(function (r) { return '视口 ' + r.vp.vid + '（' + r.error + '）'; }).join('；'));
+      setStatus('部分视口导入失败，请查看各视口提示', 'error');
+    } else {
+      showGlobalResult('error', '导入失败：' + failList.map(function (r) { return '视口 ' + r.vp.vid + '（' + r.error + '）'; }).join('；'));
+      setStatus('全部视口导入失败', 'error');
+    }
+    var sp = $('importAllBtn').querySelector('.spin'); if (sp) sp.remove();
+    $('importAllText').textContent = '一键导入全部内容';
+    setBusy(false);
+  }
+
+  // ---------- 确认（点击各视口选取的确认按钮并校验） ----------
+  async function confirmAll() {
+    if (state.busy) return;
+    var targets = state.viewports.filter(function (v) { return v.id && v.confirmBtn && v.confirmBtn.selector; });
+    if (!targets.length) { setStatus('请先在各视口点「③ 选取确认按钮」，再点击网页上的确认/提交按钮', 'error'); return; }
+    setBusy(true);
+    $('confirmAllText').textContent = '正在确认…';
+    $('confirmAllBtn').insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
+    setStatus('正在点击确认按钮并校验 ' + targets.length + ' 个视口…', 'info');
+    var results = await Promise.all(targets.map(async function (vp) {
+      try {
+        var data = await api('/api/confirm', { id: vp.id, selector: vp.confirmBtn.selector });
+        applyData(vp, data);
+        var c = data.confirm || {};
+        var msg = c.changed
+          ? ('已确认：页面已响应' + (c.popup ? '（打开了新页面）' : '') + (c.title ? '，当前页面「' + c.title + '」' : ''))
+          : '已点击确认按钮，页面暂无变化（请查看画面）';
+        setVpMsg(vp, c.changed ? 'ok' : 'warn', msg);
+        return { vp: vp, ok: true, changed: !!c.changed };
+      } catch (err) {
+        setVpMsg(vp, 'error', '确认失败：' + err.message);
+        return { vp: vp, ok: false, error: err.message };
+      }
+    }));
+    var okList = results.filter(function (r) { return r.ok; });
+    var failList = results.filter(function (r) { return !r.ok; });
+    var changedList = okList.filter(function (r) { return r.changed; });
+    var lines = results.map(function (r) {
+      if (!r.ok) return '视口 ' + r.vp.vid + '：失败（' + r.error + '）';
+      return '视口 ' + r.vp.vid + (r.changed ? '：已确认 ✓ 页面已响应' : '：已点击，页面暂无变化');
+    });
+    if (!failList.length && changedList.length === okList.length) {
+      showGlobalResult('ok', '确认成功：' + lines.join('；'));
+      setStatus('确认完成：' + okList.length + ' 个视口页面均已响应', 'ok');
+    } else if (!failList.length) {
+      showGlobalResult('warn', lines.join('；'));
+      setStatus('已点击确认按钮，部分视口页面暂无变化，请查看画面', 'info');
+    } else {
+      showGlobalResult(okList.length ? 'warn' : 'error', lines.join('；'));
+      setStatus('部分视口确认失败', 'error');
+    }
+    var sp = $('confirmAllBtn').querySelector('.spin'); if (sp) sp.remove();
+    $('confirmAllText').textContent = '确认（点击各视口选取的确认按钮）';
+    setBusy(false);
+  }
+
+  // ---------- 视口网格事件 ----------
+  $('vpGrid').addEventListener('click', function (e) {
+    var card = e.target.closest ? e.target.closest('.vp-card') : null;
+    if (!card) return;
+    var vp = vpByVid(Number(card.dataset.vid));
+    if (!vp) return;
+    setActive(vp);
+    if (e.target.closest('.vp-img')) { onImageClick(vp, e); return; }
+    var actEl = e.target.closest('[data-act]');
+    if (!actEl) return;
+    var act = actEl.dataset.act;
+    if (act === 'close') closeVp(vp);
+    else if (act === 'open') openVp(vp);
+    else if (act === 'refresh') refreshVp(vp);
+    else if (act === 'pick-input') togglePick(vp, 'input');
+    else if (act === 'pick-confirm') togglePick(vp, 'button');
+    else if (act === 'import-one') importOne(vp);
+  });
+
+  $('vpGrid').addEventListener('input', function (e) {
+    var card = e.target.closest ? e.target.closest('.vp-card') : null;
+    if (!card) return;
+    var vp = vpByVid(Number(card.dataset.vid));
+    if (!vp) return;
+    if (e.target.classList.contains('vp-content')) {
+      vp.content = e.target.value;
+      renderSummary(); updateButtons();
     }
   });
 
-  var hoverAt = 0;
-  img.addEventListener('mousemove', function (e) {
-    if (!state.pageId || state.picking) return;
-    var t = Date.now();
-    if (t - hoverAt < 120) return;
-    hoverAt = t;
+  $('vpGrid').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (!e.target.classList.contains('vp-content')) return;
+    e.preventDefault();
+    var card = e.target.closest('.vp-card');
+    var vp = card && vpByVid(Number(card.dataset.vid));
+    if (vp) importOne(vp);
+  });
+
+  $('vpGrid').addEventListener('wheel', async function (e) {
+    var card = e.target.closest ? e.target.closest('.vp-card') : null;
+    if (!card) return;
+    var vp = vpByVid(Number(card.dataset.vid));
+    if (!vp || !vp.id) return;
+    e.preventDefault();
+    try { applyData(vp, await api('/api/scroll', { id: vp.id, deltaY: e.deltaY })); }
+    catch (err) { setVpMsg(vp, 'error', '滚动失败：' + err.message); }
+  }, { passive: false });
+
+  $('vpGrid').addEventListener('mousemove', function (e) {
+    var img = e.target.closest ? e.target.closest('.vp-img') : null;
+    if (!img) return;
+    var card = img.closest('.vp-card');
+    var vp = card && vpByVid(Number(card.dataset.vid));
+    if (!vp || !vp.id || vp.picking) return;
+    var now = Date.now();
+    if (now - vp.hoverAt < 140) return;
+    vp.hoverAt = now;
     var rect = img.getBoundingClientRect();
-    var x = Math.round((e.clientX - rect.left) / rect.width * state.imgW);
-    var y = Math.round((e.clientY - rect.top) / rect.height * state.imgH);
-    api('/api/hover', { id: state.pageId, x: x, y: y }).then(function (d) {
-      if (d.cursor && !state.picking) img.style.cursor = d.cursor;
+    var x = Math.round((e.clientX - rect.left) / rect.width * IMG_W);
+    var y = Math.round((e.clientY - rect.top) / rect.height * IMG_H);
+    api('/api/hover', { id: vp.id, x: x, y: y }).then(function (d) {
+      if (d.cursor && !vp.picking) img.style.cursor = d.cursor;
     }).catch(function () {});
   });
 
-  $('preview').addEventListener('wheel', async function (e) {
-    if (!state.pageId) return;
-    e.preventDefault();
-    try { render(await api('/api/scroll', { id: state.pageId, deltaY: e.deltaY })); }
-    catch (err) { setStatus('滚动失败：' + err.message, 'error'); }
-  }, { passive: false });
+  $('vpGrid').addEventListener('focusin', function (e) {
+    var card = e.target.closest ? e.target.closest('.vp-card') : null;
+    if (!card) return;
+    var vp = vpByVid(Number(card.dataset.vid));
+    if (vp && vp.vid !== state.activeVid) setActive(vp);
+  });
 
-  // ---------- 键盘转发（点击画面后直接键入） ----------
+  // ---------- 顶栏 ----------
+  $('addVpBtn').addEventListener('click', function () {
+    if (state.busy) return;
+    var cur = activeVp();
+    var url = cur && cur.el.urlInput.value.trim() ? cur.el.urlInput.value.trim() : 'https://example.com';
+    var vp = addViewport(url);
+    vp.el.card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setStatus('已新建视口 ' + vp.vid + '，输入网址后点「打开」', 'info');
+  });
+
+  $('importAllBtn').addEventListener('click', importAll);
+  $('confirmAllBtn').addEventListener('click', confirmAll);
+
+  $('activeVp').addEventListener('change', function () {
+    var vp = vpByVid(Number($('activeVp').value));
+    if (vp) { setActive(vp); vp.el.card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  });
+
+  // ---------- 键盘转发（点击画面后直接键入到当前视口） ----------
   var proxy = $('typeProxy');
   var SPECIAL_KEYS = ['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
-  proxy.addEventListener('input', async function (e) {
-    if (!state.pageId || e.isComposing) return;
+  function sendKeyAction(action) {
+    var vp = activeVp();
+    if (!vp || !vp.id) return Promise.resolve();
+    return api('/api/action', { id: vp.id, action: action }).then(function (d) { applyData(vp, d); }).catch(function (err) { setVpMsg(vp, 'error', '输入失败：' + err.message); });
+  }
+  proxy.addEventListener('input', function (e) {
+    if (e.isComposing) return;
     var v = proxy.value;
     if (!v) return;
     proxy.value = '';
-    try { render(await api('/api/action', { id: state.pageId, action: { type: 'typeAt', value: v } })); }
-    catch (err) { setStatus('输入失败：' + err.message, 'error'); }
+    sendKeyAction({ type: 'typeAt', value: v });
   });
-  proxy.addEventListener('compositionend', function (e) {
+  proxy.addEventListener('compositionend', function () {
     var v = proxy.value;
     if (!v) return;
     proxy.value = '';
-    if (!state.pageId) return;
-    api('/api/action', { id: state.pageId, action: { type: 'typeAt', value: v } }).then(render).catch(function (err) { setStatus('输入失败：' + err.message, 'error'); });
+    sendKeyAction({ type: 'typeAt', value: v });
   });
-  proxy.addEventListener('keydown', async function (e) {
-    if (!state.pageId || e.isComposing) return;
+  proxy.addEventListener('keydown', function (e) {
+    if (e.isComposing) return;
     if (SPECIAL_KEYS.indexOf(e.key) === -1) return;
     e.preventDefault();
-    try { render(await api('/api/action', { id: state.pageId, action: { type: 'pressAt', key: e.key } })); }
-    catch (err) { setStatus('按键失败：' + err.message, 'error'); }
+    sendKeyAction({ type: 'pressAt', key: e.key });
   });
-  proxy.addEventListener('paste', async function (e) {
-    if (!state.pageId) return;
+  proxy.addEventListener('paste', function (e) {
     e.preventDefault();
-    try { render(await api('/api/action', { id: state.pageId, action: { type: 'typeAt', value: e.clipboardData.getData('text') } })); }
-    catch (err) { setStatus('粘贴失败：' + err.message, 'error'); }
+    sendKeyAction({ type: 'typeAt', value: e.clipboardData.getData('text') });
   });
 
-  // ---------- 批量填写字段 ----------
+  // ---------- 当前视口工具：批量填写字段 ----------
   function setRowState(row, type, msg) {
     row.classList.remove('has-ok', 'has-error');
     var el = row.querySelector('.rowMsg');
@@ -799,19 +1017,24 @@ details.read>summary:hover{color:var(--primary-600)}
     var rm = e.target.closest('.removeField');
     if (rm) { rm.closest('.fieldRow').remove(); return; }
     var btn = e.target.closest('.pickField');
-    if (!btn) return;
-    if (state.busy) return;
-    if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
+    if (!btn || state.busy) return;
+    var vp = activeVp();
+    if (!vp || !vp.id) { setStatus('请先打开当前视口的网页', 'error'); return; }
     var row = btn.closest('.fieldRow');
-    if (state.picking && state.picking.row === row) { setPicking(null); setStatus('已取消选取', 'info'); return; }
-    setPicking({ type: 'row', row: row });
     var name = row.querySelector('.fieldName').value || '此字段';
-    setStatus('请在右侧画面中点击“' + name + '”对应的输入框（按 Esc 取消）', 'info');
+    setStatus('请在「视口 ' + vp.vid + '」画面中点击“' + name + '”对应的输入框（按 Esc 取消）', 'info');
+    vp.picking = 'input-row';
+    vp.el.preview.classList.add('picking');
+    vp.el.pickHint.classList.remove('hidden');
+    vp.el.pickHintText.textContent = '点击“' + name + '”对应的输入框';
+    state.pendingRow = row;
+    state.viewports.forEach(function (v) { if (v !== vp && v.picking) { v.picking = null; applyPickingUI(v); } });
   });
 
   $('fillFields').addEventListener('click', async function () {
     if (state.busy) return;
-    if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
+    var vp = activeVp();
+    if (!vp || !vp.id) { setStatus('请先打开当前视口的网页', 'error'); return; }
     var rows = Array.prototype.slice.call($('fields').querySelectorAll('.fieldRow'));
     rows.forEach(function (r) { setRowState(r, '', ''); });
     var items = rows.map(function (row) {
@@ -819,32 +1042,33 @@ details.read>summary:hover{color:var(--primary-600)}
     }).filter(function (f) { return f.value !== ''; });
     if (!items.length) { setStatus('请至少填写一项字段内容', 'error'); return; }
     setBusy(true);
-    setStatus('正在批量导入…', 'info');
+    setStatus('正在向视口 ' + vp.vid + ' 批量导入…', 'info');
     try {
-      var data = await api('/api/fill-many', { id: state.pageId, fields: items.map(function (f) { return { name: f.name, selector: f.selector, value: f.value }; }) });
-      render(data);
-      if (data.highlights && data.highlights.length) flashRects(data.highlights);
-      var failed = data.failed || [], completed = data.completed || [];
+      var data = await api('/api/fill-many', { id: vp.id, fields: items.map(function (f) { return { name: f.name, selector: f.selector, value: f.value }; }) });
+      applyData(vp, data);
+      if (data.highlights && data.highlights.length) data.highlights.forEach(function (r) { flashRect(vp, r); });
+      var failed = data.failed || [], completed = data.completed || [], partial = data.partial || [];
       failed.forEach(function (f) {
         var hit = items.find(function (x) { return (x.name || x.selector) === f.name; });
         if (hit) setRowState(hit.row, 'error', f.error);
       });
       if (!failed.length) {
-        var note = (data.partial && data.partial.length) ? '（其中 ' + data.partial.join('、') + ' 未完整写入，可能被网页限制）' : '';
-        setStatus('已导入 ' + completed.length + ' 项：' + completed.join('、') + note, 'ok');
+        setStatus('视口 ' + vp.vid + ' 已导入 ' + completed.length + ' 项：' + completed.join('、') + (partial.length ? '（' + partial.join('、') + ' 未完整写入）' : ''), 'ok');
       } else if (completed.length) {
-        setStatus('已导入 ' + completed.length + ' 项，' + failed.length + ' 项失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；'), 'error');
+        setStatus('视口 ' + vp.vid + ' 已导入 ' + completed.length + ' 项，' + failed.length + ' 项失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；'), 'error');
       } else {
-        setStatus('导入失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；'), 'error');
+        setStatus('批量导入失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；'), 'error');
       }
     } catch (e) {
       setStatus('批量导入失败：' + e.message, 'error');
     } finally { setBusy(false); }
   });
 
-  // ---------- 单步操作 ----------
+  // ---------- 当前视口工具：单步操作 ----------
   $('run').addEventListener('click', async function () {
-    if (state.busy || !state.pageId) return;
+    if (state.busy) return;
+    var vp = activeVp();
+    if (!vp || !vp.id) { setStatus('请先打开当前视口的网页', 'error'); return; }
     var type = $('kind').value;
     var selector = $('selector').value.trim();
     var value = $('value').value;
@@ -853,26 +1077,28 @@ details.read>summary:hover{color:var(--primary-600)}
       return;
     }
     setBusy(true);
-    setStatus('正在操作网页…', 'info');
+    setStatus('正在操作视口 ' + vp.vid + '…', 'info');
     try {
-      render(await api('/api/action', { id: state.pageId, action: { type: type, selector: selector, value: value, key: value } }));
-      setStatus('操作完成', 'ok');
+      applyData(vp, await api('/api/action', { id: vp.id, action: { type: type, selector: selector, value: value, key: value } }));
+      setStatus('视口 ' + vp.vid + ' 操作完成', 'ok');
     } catch (e) {
       setStatus('操作失败：' + e.message, 'error');
     } finally { setBusy(false); }
   });
 
-  // ---------- 自动化脚本 ----------
+  // ---------- 当前视口工具：自动化脚本 ----------
   $('runScript').addEventListener('click', async function () {
-    if (state.busy || !state.pageId) return;
+    if (state.busy) return;
+    var vp = activeVp();
+    if (!vp || !vp.id) { setStatus('请先打开当前视口的网页', 'error'); return; }
     var actions;
     try { actions = JSON.parse($('script').value); }
     catch (e) { setStatus('脚本 JSON 无效：' + e.message, 'error'); return; }
     setBusy(true);
-    setStatus('正在运行脚本…', 'info');
+    setStatus('正在视口 ' + vp.vid + ' 运行脚本…', 'info');
     try {
-      var data = await api('/api/script', { id: state.pageId, actions: actions });
-      render(data);
+      var data = await api('/api/script', { id: vp.id, actions: actions });
+      applyData(vp, data);
       setStatus('脚本执行完成（' + (data.completed || []).length + ' 步）', 'ok');
     } catch (e) {
       setStatus('脚本执行失败：' + e.message, 'error');
@@ -881,11 +1107,13 @@ details.read>summary:hover{color:var(--primary-600)}
 
   // ---------- Esc 取消选取 ----------
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && state.picking) {
-      setPicking(null);
-      setStatus('已取消选取', 'info');
-      stepStates();
-    }
+    if (e.key !== 'Escape') return;
+    var any = false;
+    state.viewports.forEach(function (v) {
+      if (v.picking) { v.picking = null; applyPickingUI(v); any = true; }
+    });
+    if (state.pendingRow) { state.pendingRow = null; any = true; }
+    if (any) { setStatus('已取消选取', 'info'); updateButtons(); }
   });
 
   // ---------- 按钮水波纹 ----------
@@ -903,20 +1131,24 @@ details.read>summary:hover{color:var(--primary-600)}
     setTimeout(function () { ink.remove(); }, 600);
   });
 
-  // ---------- 实时画面轮询 ----------
+  // ---------- 批量截图轮询 ----------
   setInterval(async function () {
-    if (!state.pageId || document.hidden || state.polling) return;
+    if (document.hidden || state.polling) return;
+    var ids = state.viewports.filter(function (v) { return !!v.id; }).map(function (v) { return v.id; });
+    if (!ids.length) return;
     state.polling = true;
     try {
-      var d = await api('/api/screenshot', { id: state.pageId });
-      if (d.screenshot) setScreenshot(d.screenshot);
-    } catch (e) { /* 页面可能已关闭，下次操作会提示 */ }
+      var d = await api('/api/shots', { ids: ids });
+      state.viewports.forEach(function (vp) {
+        if (vp.id && d.shots && d.shots[vp.id]) setShot(vp, d.shots[vp.id]);
+      });
+    } catch (e) {}
     finally { state.polling = false; }
   }, 1000);
 
   // ---------- 初始化 ----------
-  setStatus('尚未连接网页', 'info');
-  stepStates();
+  addViewport('https://example.com');
+  setStatus('已创建视口 1：输入网址后点「打开」，可点右上角「新建视口」多开', 'info');
   updateButtons();
   updateConn();
 })();
