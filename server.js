@@ -53,6 +53,160 @@ function selectorFor(page, selector) {
   return locator.locator(parts[0]);
 }
 
+// ---------- 输入框定位（宽松模式：不因“找不到”而拒绝导入） ----------
+// 通用可填写元素（不含勾选/单选/文件/按钮，排除已用过的标记元素）
+const GENERIC_FIELD_CSS = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]):not([data-wo-used]), textarea:not([data-wo-used]), [contenteditable]:not([contenteditable="false"]):not([data-wo-used])';
+
+// 字段名 → 常见中英文关键词（按优先级）
+function nameKeywords(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return [];
+  const keys = [];
+  const add = (...arr) => arr.forEach(k => { if (k && !keys.includes(k)) keys.push(k); });
+  add(raw);
+  if (/确认|再次|重复|confirm|repeat|re-?enter|retype/i.test(raw)) add('确认密码', '确认', '再次', '重复', 'confirm', 'repeat', 'repassword', 'retype');
+  if (/密码|password|pwd|pass/i.test(raw)) add('密码', 'password', 'passwd', 'pwd');
+  if (/用户名|账号|帐号|username|user|account|login/i.test(raw)) add('用户名', '账号', '帐号', 'username', 'user', 'account', 'login');
+  if (/邮箱|email|mail/i.test(raw)) add('邮箱', 'email', 'mail');
+  if (/手机|电话|phone|mobile|tel/i.test(raw)) add('手机', '手机号', '电话', 'phone', 'mobile', 'tel');
+  if (/验证码|校验码|code|captcha|verify/i.test(raw)) add('验证码', '校验码', 'captcha', 'verify', 'code');
+  if (/搜索|查找|search|query|keyword/i.test(raw)) add('搜索', 'search', 'keyword', 'query');
+  if (/昵称|nick/i.test(raw)) add('昵称', 'nick', 'nickname');
+  return keys;
+}
+
+// 按优先级生成候选选择器：原始选择器 → 去掉 nth-of-type → 属性片段 → 字段名关键词模糊匹配
+function selectorCandidates(selector, name) {
+  const parts = splitSelector(selector);
+  const last = parts[parts.length - 1] || '';
+  const list = [];
+  const add = s => { s = String(s || '').trim(); if (s && !list.includes(s)) list.push(s); };
+  if (last) {
+    add(last);
+    const stripped = last.replace(/:nth-of-type\(\d+\)/g, '');
+    if (stripped && stripped !== last) add(stripped);
+    const re = /\[(name|placeholder|aria-label|id|autocomplete|type|title)="((?:[^"\\]|\\.)*)"\]/g;
+    let m;
+    while ((m = re.exec(last))) add(`[${m[1]}="${m[2]}"]`);
+    const idm = last.match(/^#([^\s>]+)$/);
+    if (idm) add(`[id="${idm[1]}"]`);
+  }
+  for (const k of nameKeywords(name)) {
+    add(`[placeholder*="${k}" i]`);
+    add(`[aria-label*="${k}" i]`);
+    add(`[name*="${k}" i]`);
+    add(`[id*="${k}" i]`);
+  }
+  return list;
+}
+
+async function probeCss(frame, css) {
+  try {
+    const loc = frame.locator(css);
+    if (!(await loc.count())) return null;
+    const vis = loc.filter({ visible: true });
+    if (await vis.count().catch(() => 0)) return { frame, locator: vis.first(), css, visible: true };
+    return { frame, locator: loc.first(), css, visible: false };
+  } catch { return null; }
+}
+
+const IS_FIELD_MATCH = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+async function locateFocused(page) {
+  const token = 'wo-focus-' + crypto.randomUUID().slice(0, 8);
+  for (const frame of page.frames()) {
+    const ok = await frame.evaluate(({ token, matcher }) => {
+      const isField = el => !!el && el.nodeType === 1 && typeof el.matches === 'function' && el.matches(matcher);
+      let el = document.activeElement;
+      while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+      if (!isField(el) || el.hasAttribute('data-wo-used')) return false;
+      el.setAttribute('data-wo-target', token);
+      return true;
+    }, { token, matcher: IS_FIELD_MATCH }).catch(() => false);
+    if (ok) return { frame, locator: frame.locator(`[data-wo-target="${token}"]`).first(), css: null, visible: true };
+  }
+  return null;
+}
+
+async function locateByText(page, name) {
+  const keys = nameKeywords(name).map(k => k.toLowerCase());
+  if (!keys.length) return null;
+  const token = 'wo-text-' + crypto.randomUUID().slice(0, 8);
+  for (const frame of page.frames()) {
+    const ok = await frame.evaluate(({ token, keys }) => {
+      const isField = el => !!el && el.nodeType === 1 && typeof el.matches === 'function' && el.matches('input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), textarea, select, [contenteditable]:not([contenteditable="false"])');
+      const visible = el => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+      const textOf = el => {
+        let t = [el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.getAttribute('name'), el.id, el.getAttribute('title')].filter(Boolean).join(' ');
+        const lab = el.closest && el.closest('label');
+        if (lab) t += ' ' + (lab.innerText || '');
+        if (el.id) { const l2 = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l2) t += ' ' + (l2.innerText || ''); }
+        const prev = el.previousElementSibling;
+        if (prev && (prev.innerText || '').length < 30) t += ' ' + prev.innerText;
+        const parent = el.parentElement;
+        if (parent && (parent.innerText || '').length < 60) t += ' ' + parent.innerText;
+        return t.toLowerCase();
+      };
+      const all = [...document.querySelectorAll('input,textarea,select,[contenteditable]:not([contenteditable="false"])')].filter(el => isField(el) && !el.hasAttribute('data-wo-used'));
+      let best = null, bestScore = -1;
+      for (const el of all) {
+        const text = textOf(el);
+        let s = -1;
+        keys.forEach((k, i) => { if (text.includes(k)) s = Math.max(s, 1000 - i * 10 + (visible(el) ? 50 : 0)); });
+        if (s > bestScore) { bestScore = s; best = el; }
+      }
+      if (!best) return false;
+      best.setAttribute('data-wo-target', token);
+      return true;
+    }, { token, keys }).catch(() => false);
+    if (ok) return { frame, locator: frame.locator(`[data-wo-target="${token}"]`).first(), css: null, visible: true };
+  }
+  return null;
+}
+
+async function locateFirst(page) {
+  for (const frame of page.frames()) {
+    try {
+      const loc = frame.locator(GENERIC_FIELD_CSS).filter({ visible: true });
+      if (await loc.count()) return { frame, locator: loc.first(), css: GENERIC_FIELD_CSS, visible: true };
+    } catch {}
+  }
+  return null;
+}
+
+// 宽松定位：依次尝试 选择器 → 简化选择器 → 属性 → 字段名关键词 → 焦点元素 → 标签文字 → 第一个可见输入框
+async function resolveField(page, { selector, name }) {
+  const cssList = selectorCandidates(selector, name);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const frames = page.frames();
+    let hidden = null;
+    for (const css of cssList) {
+      for (const frame of frames) {
+        const hit = await probeCss(frame, css);
+        if (!hit) continue;
+        if (hit.visible) return { ...hit, via: 'css' };
+        if (!hidden) hidden = { ...hit, via: 'css-hidden' };
+      }
+    }
+    const focused = await locateFocused(page);
+    if (focused) return { ...focused, via: 'focused' };
+    const byText = await locateByText(page, name);
+    if (byText) return { ...byText, via: 'text' };
+    if (hidden) return hidden;
+    const first = await locateFirst(page);
+    if (first) return { ...first, via: 'first' };
+    if (attempt < 2) await page.waitForTimeout(600);
+  }
+  return null;
+}
+
+async function clearMarks(page, includeUsed) {
+  for (const frame of page.frames()) {
+    await frame.locator('[data-wo-target]').evaluateAll(els => els.forEach(el => el.removeAttribute('data-wo-target'))).catch(() => {});
+    if (includeUsed) await frame.locator('[data-wo-used]').evaluateAll(els => els.forEach(el => el.removeAttribute('data-wo-used'))).catch(() => {});
+  }
+}
+
 async function pageInfo(page) {
   const info = await page.evaluate(() => ({
     title: document.title,
@@ -220,6 +374,13 @@ async function inspectTarget(target) {
     return {
       tag,
       type,
+      displayName: (() => {
+        let t = '';
+        const lab = el.closest && el.closest('label');
+        if (lab) t = (lab.innerText || '').trim();
+        if (!t) t = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || el.id || '';
+        return String(t).replace(/\s+/g, ' ').slice(0, 24);
+      })(),
       readonly: (tag === 'input' || tag === 'textarea') && el.hasAttribute('readonly'),
       disabled: el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true',
       contentEditable: !!el.isContentEditable,
@@ -245,66 +406,87 @@ async function readValue(target) {
   return target.evaluate(el => el.isContentEditable ? (el.innerText || el.textContent || '') : (el.value ?? '')).catch(() => null);
 }
 
-async function fillField(page, field) {
+async function fillField(page, field, opts = {}) {
   const name = String(field.name || '').trim() || '输入框';
   const value = String(field.value ?? '');
   const selector = String(field.selector || '').trim();
-  if (!selector) throw new Error(`“${name}”缺少 CSS 选择器，请先选取输入框`);
+  const strict = !!opts.strict;
 
-  const target = selectorFor(page, selector).first();
-  try { await target.waitFor({ state: 'attached', timeout: 8000 }); }
-  catch { throw new Error(`页面中找不到“${name}”对应的输入框，请重新选取`); }
+  let target;
+  if (strict) {
+    if (!selector) throw new Error(`“${name}”缺少 CSS 选择器，请先选取输入框`);
+    target = selectorFor(page, selector).first();
+    try { await target.waitFor({ state: 'attached', timeout: 8000 }); }
+    catch { throw new Error(`页面中找不到“${name}”对应的输入框，请重新选取`); }
+  } else {
+    // 宽松模式：选择器失效/不存在时自动按 属性 → 字段名关键词 → 焦点元素 → 标签文字 → 第一个可见输入框 逐级兜底
+    const resolved = await resolveField(page, { selector, name });
+    if (!resolved) throw new Error('当前页面没有可写入的输入框，请确认网页已加载完成');
+    target = resolved.locator;
+  }
   await target.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
 
   let meta;
   try { meta = await inspectTarget(target); }
   catch { throw new Error(`“${name}”对应的输入框已失效，请重新选取`); }
-  if (!meta.visible) throw new Error(`“${name}”输入框当前不可见（可能被隐藏或需要先点击展开），请让输入框显示后再导入`);
-  if (meta.disabled) throw new Error(`“${name}”输入框处于禁用状态，无法导入内容`);
+  const finalName = (name === '输入框' && meta.displayName) ? meta.displayName : name;
 
-  // 下拉框：按 文本/值/包含 匹配选项
-  if (meta.tag === 'select') {
-    const options = await target.evaluate(el => [...el.options].map((o, i) => ({ i, label: (o.label || o.textContent || '').trim(), value: o.value, disabled: o.disabled })));
-    const usable = options.filter(o => !o.disabled);
-    let pick = usable.find(o => o.label === value || o.value === value)
-      || usable.find(o => o.label.toLowerCase() === value.toLowerCase() || o.value.toLowerCase() === value.toLowerCase())
-      || usable.find(o => o.label.includes(value) || o.value.includes(value));
-    if (!pick) throw new Error(`“${name}”下拉框中没有“${value}”这个选项（可选：${usable.map(o => o.label).join('、').slice(0, 80)}）`);
-    await target.selectOption({ index: pick.i }, { timeout: 5000 });
-    return { name, tag: 'select', value: pick.label, rect: meta.rect };
-  }
+  let unlock = [];
+  try {
+    // 不设限制：禁用、只读、长度限制先临时解除，写入后恢复原状
+    unlock = await target.evaluate(el => {
+      const undo = [];
+      if (el.disabled) { el.disabled = false; undo.push('disabled'); }
+      if (el.hasAttribute('readonly')) { el.removeAttribute('readonly'); undo.push('readonly'); }
+      if (el.hasAttribute('maxlength')) { el.dataset.woMaxlength = el.getAttribute('maxlength'); el.removeAttribute('maxlength'); undo.push('maxlength'); }
+      return undo;
+    }).catch(() => []);
 
-  let filled = false;
-  if (meta.contentEditable) {
-    try { await target.fill(value, { timeout: 5000 }); filled = true; } catch {}
+    // 下拉框：按 文本/值/包含 匹配选项
+    if (meta.tag === 'select') {
+      const options = await target.evaluate(el => [...el.options].map((o, i) => ({ i, label: (o.label || o.textContent || '').trim(), value: o.value, disabled: o.disabled })));
+      const usable = options.filter(o => !o.disabled);
+      let pick = usable.find(o => o.label === value || o.value === value)
+        || usable.find(o => o.label.toLowerCase() === value.toLowerCase() || o.value.toLowerCase() === value.toLowerCase())
+        || usable.find(o => o.label.includes(value) || o.value.includes(value));
+      if (!pick) throw new Error(`“${name}”下拉框中没有“${value}”这个选项（可选：${usable.map(o => o.label).join('、').slice(0, 80)}）`);
+      await target.selectOption({ index: pick.i }, { timeout: 5000 });
+      return { name: finalName, tag: 'select', value: pick.label, rect: meta.rect, complete: true };
+    }
+
+    // 可见元素优先用 Playwright fill（兼容受控组件）；不可见/被拦截时用原生 setter 直接写入
+    let filled = false;
+    if (meta.visible) { try { await target.fill(value, { timeout: 4000 }); filled = true; } catch {} }
     if (!filled) {
-      await target.evaluate((el, v) => { el.focus(); el.textContent = v; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v })); }, value);
-      filled = true;
+      if (meta.contentEditable) {
+        await target.evaluate((el, v) => { el.focus(); el.textContent = v; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v })); }, value).catch(() => {});
+        filled = true;
+      } else {
+        filled = await setNativeValue(target, value);
+      }
     }
-  } else if (meta.readonly) {
-    // 只读输入框：临时移除 readonly 写入，随后恢复属性，兼容 React/Vue 等受控组件
-    await target.evaluate(el => { el.dataset.woReadonly = '1'; el.removeAttribute('readonly'); }).catch(() => {});
-    try { await target.fill(value, { timeout: 5000 }); filled = true; } catch {}
-    if (!filled) filled = await setNativeValue(target, value);
-    await target.evaluate(el => { if (el.dataset.woReadonly) { el.setAttribute('readonly', ''); delete el.dataset.woReadonly; } }).catch(() => {});
-  } else {
-    try { await target.fill(value, { timeout: 5000 }); filled = true; } catch {}
-    if (!filled) filled = await setNativeValue(target, value);
-  }
-  if (!filled) throw new Error(`无法向“${name}”导入内容，该输入框可能被网页限制编辑`);
+    if (!filled) throw new Error(`无法向“${name}”导入内容`);
 
-  // 校验是否真的写进去了；不一致时用原生 setter 兜底重试
-  const norm = s => String(s).replace(/\r\n/g, '\n').trim();
-  let actual = await readValue(target);
-  if (actual !== null && norm(actual) !== norm(value) && actual !== value) {
-    if (!meta.contentEditable) await setNativeValue(target, value).catch(() => {});
-    actual = await readValue(target);
+    // 回读校验：不一致时用原生 setter 再兜底一次；仍不一致也不拦截，只标记 complete=false 供界面提示
+    const norm = s => String(s).replace(/\r\n/g, '\n').trim();
+    let actual = await readValue(target);
     if (actual !== null && norm(actual) !== norm(value) && actual !== value) {
-      throw new Error(`“${name}”输入框未能完整写入（可能限制了输入长度或被网页改写）`);
+      if (meta.contentEditable) await target.evaluate((el, v) => { el.textContent = v; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v })); }, value).catch(() => {});
+      else await setNativeValue(target, value).catch(() => {});
+      actual = await readValue(target);
     }
+    const complete = actual === null || norm(actual) === norm(value) || actual === value;
+    if (!meta.contentEditable) await target.evaluate(el => el.dispatchEvent(new Event('change', { bubbles: true }))).catch(() => {});
+    return { name: finalName, tag: meta.tag, type: meta.type, rect: meta.rect, complete };
+  } finally {
+    await target.evaluate((el, undo) => {
+      if (undo.includes('disabled')) el.disabled = true;
+      if (undo.includes('readonly')) el.setAttribute('readonly', '');
+      if (undo.includes('maxlength') && el.dataset.woMaxlength !== undefined) { el.setAttribute('maxlength', el.dataset.woMaxlength); delete el.dataset.woMaxlength; }
+      el.setAttribute('data-wo-used', '1');
+    }, unlock).catch(() => {});
+    await clearMarks(page, false);
   }
-  if (!meta.contentEditable) await target.evaluate(el => el.dispatchEvent(new Event('change', { bubbles: true }))).catch(() => {});
-  return { name, tag: meta.tag, type: meta.type, rect: meta.rect };
 }
 
 async function runAction(page, action) {
@@ -318,11 +500,11 @@ async function runAction(page, action) {
   else if (action.type === 'typeAt') await page.keyboard.insertText(String(action.value ?? ''));
   else if (action.type === 'fill') {
     if (!String(action.selector || '').trim()) throw new Error('填写操作缺少 CSS 选择器');
-    await fillField(page, { selector: action.selector, value: action.value ?? '', name: action.name || action.selector });
+    await fillField(page, { selector: action.selector, value: action.value ?? '', name: action.name || action.selector }, { strict: true });
   }
   else if (action.type === 'select') {
     if (!String(action.selector || '').trim()) throw new Error('下拉选择缺少 CSS 选择器');
-    await fillField(page, { selector: action.selector, value: action.value ?? '', name: action.name || action.selector });
+    await fillField(page, { selector: action.selector, value: action.value ?? '', name: action.name || action.selector }, { strict: true });
   }
   else if (action.type === 'wait') await page.waitForTimeout(Math.min(Number(action.ms) || 500, 10000));
   else if (action.type === 'navigate') await page.goto(checkedUrl(action.url), { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -378,32 +560,34 @@ async function handle(req, res) {
       if (!found) throw new Error('没有定位到输入框：请点击网页中真正可以输入文字的位置（输入框内部），而不是旁边的文字或按钮');
       return json(res, 200, { selector: found.selector, element: found.meta });
     }
-    // 单字段导入：选中输入框 → 侧边栏写内容 → 点击导入
+    // 单字段导入：选中输入框 → 侧边栏写内容 → 点击导入（宽松模式：选择器为空/失效也会按内容兜底定位）
     if (pathname === '/api/import') {
-      const selector = String(body.selector || '').trim();
-      if (!selector) throw new Error('请先选取一个输入框');
       if (body.value === undefined || body.value === null || String(body.value) === '') throw new Error('请输入要导入的内容');
-      const filled = await fillField(page, { selector, value: body.value, name: body.name || '输入框' });
+      await clearMarks(page, true);
+      const filled = await fillField(page, { selector: String(body.selector || '').trim(), value: body.value, name: body.name || '输入框' });
       return json(res, 200, { ok: true, filled, ...(await pageInfo(page)) });
     }
     if (pathname === '/api/fill-many') {
       if (!Array.isArray(body.fields) || body.fields.length < 1 || body.fields.length > 20) throw new Error('请提供 1 到 20 个字段');
       const fields = body.fields.filter(field => field.value !== undefined && field.value !== null && String(field.value) !== '');
       if (!fields.length) throw new Error('请至少填写一项字段内容');
+      await clearMarks(page, true);
       const completed = [];
       const failed = [];
+      const partial = [];
       const highlights = [];
       for (const field of fields) {
         const label = String(field.name || '').trim() || field.selector || '输入框';
         try {
           const result = await fillField(page, field);
           completed.push(label);
+          if (result.complete === false) partial.push(label);
           if (result.rect && result.rect.width > 0) highlights.push(result.rect);
         } catch (error) {
           failed.push({ name: label, error: cleanError(error) });
         }
       }
-      return json(res, 200, { completed, failed, highlights, ...(await pageInfo(page)) });
+      return json(res, 200, { completed, failed, partial, highlights, ...(await pageInfo(page)) });
     }
     if (pathname === '/api/action') {
       await runAction(page, body.action || {});

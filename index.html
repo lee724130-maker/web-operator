@@ -464,7 +464,7 @@ details.read>summary:hover{color:var(--primary-600)}
     $('refresh').disabled = !state.pageId || state.busy;
     $('pickBtn').disabled = !connected;
     $('importValue').disabled = !state.pageId || state.busy;
-    $('importBtn').disabled = !connected || !state.selected || !$('importValue').value.trim();
+    $('importBtn').disabled = !connected || !$('importValue').value.trim();
     $('fillFields').disabled = !connected;
     $('run').disabled = !connected;
     $('runScript').disabled = !connected;
@@ -538,7 +538,7 @@ details.read>summary:hover{color:var(--primary-600)}
     var hasVal = $('importValue').value.trim().length > 0;
     $('stepPick').className = 'step ' + (hasSel ? 'done' : (state.picking && state.picking.type === 'main' ? 'active' : ''));
     $('stepValue').className = 'step ' + (hasVal ? 'done' : (hasSel ? 'active' : ''));
-    $('stepRun').className = 'step ' + (hasSel && hasVal && !state.busy ? 'active' : (hasSel && hasVal ? 'done' : ''));
+    $('stepRun').className = 'step ' + (hasVal && !state.busy ? 'active' : (hasVal ? 'done' : ''));
   }
 
   async function pickAt(x, y) {
@@ -573,21 +573,28 @@ details.read>summary:hover{color:var(--primary-600)}
   async function doImport() {
     if (state.busy) return;
     if (!state.pageId) { setStatus('请先打开一个网页', 'error'); return; }
-    if (!state.selected) { setStatus('请先点「选取网页输入框」，再到右侧画面中点击目标输入框', 'error'); return; }
     var value = $('importValue').value;
     if (!value.trim()) { setStatus('请输入要导入的内容', 'error'); $('importValue').focus(); return; }
+    var selected = state.selected;
     setBusy(true);
     $('importBtnText').textContent = '正在导入…';
     var btn = $('importBtn');
     btn.insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
-    setStatus('正在把内容导入到' + describeElement(state.selected.element) + '…', 'info');
+    setStatus(selected ? ('正在把内容导入到' + describeElement(selected.element) + '…') : '未指定输入框，将导入到当前焦点输入框…', 'info');
     try {
-      var data = await api('/api/import', { id: state.pageId, selector: state.selected.selector, value: value, name: (state.selected.element && (state.selected.element.label || state.selected.element.name)) || '输入框' });
+      var data = await api('/api/import', {
+        id: state.pageId,
+        selector: selected ? selected.selector : '',
+        value: value,
+        name: selected ? ((selected.element && (selected.element.label || selected.element.name || selected.element.placeholder)) || '输入框') : '输入框'
+      });
       render(data);
       if (data.filled && data.filled.rect) flashRects([data.filled.rect]);
-      var summary = '已导入到' + describeElement(state.selected.element) + '（' + value.length + ' 个字符）';
+      var targetName = selected ? describeElement(selected.element) : (data.filled && data.filled.name && data.filled.name !== '输入框' ? '“' + data.filled.name + '”输入框' : '当前输入框');
+      var partial = data.filled && data.filled.complete === false;
+      var summary = '已导入到' + targetName + '（' + value.length + ' 个字符）' + (partial ? '，网页只接受了部分内容' : '');
       showResult('ok', summary);
-      setStatus('导入成功', 'ok');
+      setStatus(partial ? '已写入（网页限制了部分内容）' : '导入成功', 'ok');
     } catch (err) {
       showResult('error', err.message);
       setStatus('导入失败：' + err.message, 'error');
@@ -823,7 +830,8 @@ details.read>summary:hover{color:var(--primary-600)}
         if (hit) setRowState(hit.row, 'error', f.error);
       });
       if (!failed.length) {
-        setStatus('已导入 ' + completed.length + ' 项：' + completed.join('、'), 'ok');
+        var note = (data.partial && data.partial.length) ? '（其中 ' + data.partial.join('、') + ' 未完整写入，可能被网页限制）' : '';
+        setStatus('已导入 ' + completed.length + ' 项：' + completed.join('、') + note, 'ok');
       } else if (completed.length) {
         setStatus('已导入 ' + completed.length + ' 项，' + failed.length + ' 项失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；'), 'error');
       } else {
