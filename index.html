@@ -121,6 +121,8 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 
 /* ---------- 侧边栏：批量导入与确认 ---------- */
 .card-primary{border-color:#d6e3ff;background:linear-gradient(180deg,#fbfdff 0%,#fff 46%)}
+.all-url-row{display:flex;gap:8px}
+.all-url-row input{flex:1;min-width:0}
 .vp-summary{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .sum-row{
   display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:10px;
@@ -293,9 +295,22 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 
 <main class="layout">
   <aside class="sidebar">
+    <!-- 所有视口打开网页 -->
+    <section class="card">
+      <div class="card-title"><span class="idx">1</span>所有视口打开网页<span class="pill">同步打开</span></div>
+      <div class="all-url-row">
+        <input id="allUrl" type="url" placeholder="输入网址，如 https://example.com" autocomplete="off" spellcheck="false" aria-label="所有视口统一打开的网址">
+      </div>
+      <button id="openAllBtn" class="btn primary lg" type="button" style="margin-top:9px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="13" height="12" rx="2.5"/><path d="M15 8h6.5v12"/><path d="M8.5 20h6"/></svg>
+        <span id="openAllText">所有视口打开此网址</span>
+      </button>
+      <p class="hint">输入一个网址，当前 <span id="vpCount">1</span> 个视口会同时打开这个网页（各自独立连接，原有页面会被替换）。</p>
+    </section>
+
     <!-- 批量导入与确认 -->
     <section class="card card-primary">
-      <div class="card-title"><span class="idx">1</span>批量导入与确认<span class="pill">多视口同步</span></div>
+      <div class="card-title"><span class="idx">2</span>批量导入与确认<span class="pill">多视口同步</span></div>
       <div id="vpSummary" class="vp-summary"></div>
       <div class="act-stack">
         <button id="importAllBtn" class="btn primary lg" type="button" disabled>
@@ -313,7 +328,7 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 
     <!-- 当前视口工具 -->
     <section class="card">
-      <div class="card-title"><span class="idx">2</span>当前视口工具<span class="pill" id="activeVpPill">视口 1</span></div>
+      <div class="card-title"><span class="idx">3</span>当前视口工具<span class="pill" id="activeVpPill">视口 1</span></div>
       <label class="fld" for="activeVp">作用于视口</label>
       <select id="activeVp"></select>
 
@@ -475,6 +490,8 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
   function updateButtons() {
     var busy = state.busy;
     $('addVpBtn').disabled = busy;
+    $('openAllBtn').disabled = busy;
+    $('allUrl').disabled = busy;
     $('activeVp').disabled = busy;
     $('importAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.content.trim(); });
     $('confirmAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.confirmBtn; });
@@ -506,6 +523,7 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
     var on = state.viewports.filter(function (v) { return !!v.id; }).length;
     $('conn').classList.toggle('on', on > 0);
     $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口') : '尚未打开视口';
+    $('vpCount').textContent = String(total);
   }
   function updateActiveSelect() {
     var sel = $('activeVp');
@@ -626,6 +644,51 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
     updateButtons();
     updateConn();
     return vp;
+  }
+
+  // ---------- 所有视口打开同一网页 ----------
+  async function openAllVps() {
+    if (state.busy) return;
+    var url = $('allUrl').value.trim();
+    if (!url) { setStatus('请输入要让所有视口打开的网址', 'error'); $('allUrl').focus(); return; }
+    if (!state.viewports.length) { setStatus('请先新建视口', 'error'); return; }
+    setBusy(true);
+    $('openAllText').textContent = '正在打开…';
+    $('openAllBtn').insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
+    setStatus('正在让 ' + state.viewports.length + ' 个视口同时打开该网页…', 'info');
+    var results = await Promise.all(state.viewports.map(async function (vp) {
+      var oldId = vp.id;
+      try {
+        var data = await api('/api/open', { url: url });
+        if (oldId) api('/api/close', { id: oldId }).catch(function () {});
+        vp.id = data.id;
+        vp.selected = null; vp.confirmBtn = null; vp.content = ''; vp.picking = null;
+        vp.el.content.value = '';
+        vp.el.urlInput.value = data.url || url;
+        vp.el.img.classList.remove('has-img');
+        vp.el.empty.classList.remove('hidden');
+        renderPicked(vp); applyPickingUI(vp);
+        applyData(vp, data);
+        setVpMsg(vp, 'ok', '已打开：' + (data.title || url));
+        return { vp: vp, ok: true };
+      } catch (e) {
+        setVpMsg(vp, 'error', '打开失败：' + e.message);
+        return { vp: vp, ok: false, error: e.message };
+      }
+    }));
+    var okList = results.filter(function (r) { return r.ok; });
+    var failList = results.filter(function (r) { return !r.ok; });
+    updateActiveSelect();
+    if (!failList.length) {
+      setStatus('全部 ' + okList.length + ' 个视口已打开：' + url, 'ok');
+    } else if (okList.length) {
+      setStatus('成功 ' + okList.length + ' 个，失败 ' + failList.length + ' 个：' + failList.map(function (r) { return '视口 ' + r.vp.vid + '（' + r.error + '）'; }).join('；'), 'error');
+    } else {
+      setStatus('打开失败：' + failList.map(function (r) { return '视口 ' + r.vp.vid + '（' + r.error + '）'; }).join('；'), 'error');
+    }
+    var sp = $('openAllBtn').querySelector('.spin'); if (sp) sp.remove();
+    $('openAllText').textContent = '所有视口打开此网址';
+    setBusy(false);
   }
 
   async function openVp(vp) {
@@ -935,6 +998,10 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
     setStatus('已新建视口 ' + vp.vid + '，输入网址后点「打开」', 'info');
   });
 
+  $('openAllBtn').addEventListener('click', openAllVps);
+  $('allUrl').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); openAllVps(); }
+  });
   $('importAllBtn').addEventListener('click', importAll);
   $('confirmAllBtn').addEventListener('click', confirmAll);
 
