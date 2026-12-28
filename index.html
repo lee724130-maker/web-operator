@@ -253,6 +253,39 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .vp-read>summary:hover{color:var(--primary-600)}
 .vp-text{max-height:15vh;margin-top:4px}
 
+/* ---------- 多字段（每视口独立内容） ---------- */
+.vp-fields{display:flex;flex-direction:column;gap:8px}
+.vp-fields-empty{font-size:12px;color:var(--faint);border:1px dashed var(--border-strong);border-radius:10px;padding:9px 10px;line-height:1.45}
+.vp-field{border:1px solid var(--border);border-radius:11px;padding:8px 9px;background:#fbfcfe;transition:border-color .2s,box-shadow .2s,background .2s;animation:pickedIn .28s var(--ease) both}
+.vp-field:focus-within{border-color:#a9c2ff;box-shadow:0 0 0 3px rgba(37,99,235,.08);background:#fff}
+.vp-field-head{display:flex;align-items:center;gap:6px;margin-bottom:6px;min-width:0}
+.vp-field-name{font-size:12px;font-weight:700;color:var(--primary-600);background:var(--primary-50);border:1px solid var(--primary-100);border-radius:999px;padding:2px 9px;flex:none;white-space:nowrap}
+.vp-field-sel{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.vp-field-remove{flex:none;padding:3px 7px;font-size:11px;border-radius:7px}
+.vp-field .vp-content{min-height:44px;padding:7px 9px;font-size:13px}
+
+/* ---------- 批量生成内容 ---------- */
+.batch-box{margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:#fbfcfe}
+.batch-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-2)}
+.batch-head .pill{margin-left:auto}
+.batch-box label.fld{margin:9px 0 5px}
+.seg{display:flex;gap:4px;margin-top:9px;background:#eef2f8;border-radius:10px;padding:3px}
+.seg-btn{flex:1;border:0;background:transparent;border-radius:8px;padding:6px 8px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.seg-btn:hover{color:var(--primary-600)}
+.seg-btn.active{background:#fff;color:var(--primary-600);box-shadow:0 1px 4px rgba(15,23,42,.12)}
+.batch-seq-row{display:grid;grid-template-columns:1.15fr .95fr .7fr;gap:6px;margin-top:9px}
+.batch-seq-row label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted);font-weight:600}
+.batch-seq-row input{padding:7px 9px;border-radius:8px;font-size:12.5px}
+#batchLines{margin-top:9px}
+#batchLines textarea{font-size:12.5px;min-height:78px}
+.batch-preview{margin-top:9px;display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;border:1px dashed var(--border-strong);border-radius:9px;padding:7px 8px;background:#fff}
+.batch-preview:empty{display:none}
+.batch-row{display:flex;align-items:center;gap:7px;font-size:12px;min-width:0}
+.batch-row .vp-badge.sm{flex:none}
+.batch-row .batch-val{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.batch-row.skip .batch-val{color:var(--faint);font-family:inherit}
+.batch-err{font-size:12px;color:var(--err);line-height:1.45}
+
 /* ---------- 同步操作开关 ---------- */
 .sync-toggle{
   display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding:10px 11px;
@@ -351,6 +384,31 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     <section class="card card-primary">
       <div class="card-title"><span class="idx">2</span>批量导入与确认<span class="pill">多视口同步</span></div>
       <div id="vpSummary" class="vp-summary"></div>
+
+      <!-- 批量生成内容（按视口顺序填充到各视口的内容框） -->
+      <div class="batch-box">
+        <div class="batch-head">批量生成内容<span class="pill">按视口顺序</span></div>
+        <label class="fld" for="batchField">目标字段</label>
+        <select id="batchField" aria-label="批量填充的目标字段"></select>
+        <div class="seg" role="tablist" aria-label="生成方式">
+          <button type="button" class="seg-btn active" data-mode="seq" role="tab" aria-selected="true">递增模板</button>
+          <button type="button" class="seg-btn" data-mode="lines" role="tab" aria-selected="false">多行粘贴</button>
+        </div>
+        <div id="batchSeq">
+          <div class="batch-seq-row">
+            <label for="batchPrefix">前缀<input id="batchPrefix" type="text" value="abc" autocomplete="off" spellcheck="false" aria-label="前缀"></label>
+            <label for="batchStart">起始数字<input id="batchStart" type="text" value="1111" inputmode="numeric" autocomplete="off" aria-label="起始数字"></label>
+            <label for="batchStep">步长<input id="batchStep" type="text" value="1" inputmode="numeric" autocomplete="off" aria-label="步长"></label>
+          </div>
+        </div>
+        <div id="batchLines" class="hidden">
+          <textarea id="batchText" rows="4" placeholder="每行一个值：第 1 行 → 视口 1，第 2 行 → 视口 2…" spellcheck="false" aria-label="每行一个值"></textarea>
+        </div>
+        <div id="batchPreview" class="batch-preview" aria-live="polite"></div>
+        <button id="batchFillBtn" class="btn soft lg" type="button" style="margin-top:9px" disabled>填充到各视口内容框</button>
+        <p class="hint">只写入各视口的内容框，不会直接导入网页；填完可检查或手动修改，再点下方「一键导入全部内容」。字段不同步内容，每个视口的值各自独立。</p>
+      </div>
+
       <div class="act-stack">
         <button id="importAllBtn" class="btn primary lg" type="button" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
@@ -449,10 +507,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
           <span class="pick-input-text">① 选取输入框</span>
         </button>
-        <div class="picked-mini hidden"><span class="mini-check">✓</span><span class="picked-mini-text"></span></div>
+        <span class="hint-inline">可连续选取多个输入框（如用户名、密码），自动按字段保存</span>
       </div>
-      <div class="picked-sel hidden"></div>
-      <textarea class="vp-content" rows="2" placeholder="② 输入要导入到该视口输入框的内容…" aria-label="要导入的内容" disabled></textarea>
+      <div class="vp-fields"></div>
       <div class="vp-line">
         <button type="button" class="vp-import btn soft tiny" data-act="import-one" disabled>导入此视口</button>
         <span class="hint-inline">Enter 快捷导入 · 多个视口填好后点左侧「一键导入全部内容」</span>
@@ -477,7 +534,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var IMG_W = 1440, IMG_H = 900;
-  var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false, sync: false };
+  var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false, sync: false, nextFid: 1, batchMode: 'seq' };
 
   // ---------- 图标 ----------
   var ICONS = {
@@ -524,6 +581,76 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   function activeVp() { return vpByVid(state.activeVid) || state.viewports[0] || null; }
   function activeVpConnected() { var vp = activeVp(); return !!(vp && vp.id); }
 
+  // ---------- 字段（每个视口可保存多个输入框字段，内容各自独立） ----------
+  function fieldByFid(vp, fid) {
+    for (var i = 0; i < vp.fields.length; i++) if (vp.fields[i].fid === fid) return vp.fields[i];
+    return null;
+  }
+  function fieldByName(vp, name) {
+    for (var i = 0; i < vp.fields.length; i++) if (vp.fields[i].name === name) return vp.fields[i];
+    return null;
+  }
+  function upsertField(vp, name, selector, element) {
+    var f = fieldByName(vp, name);
+    if (!f) f = vp.fields.filter(function (x) { return x.selector === selector; })[0];
+    if (f) { f.name = name; f.selector = selector; f.element = element || {}; }
+    else { f = { fid: state.nextFid++, name: name, selector: selector, element: element || {}, content: '' }; vp.fields.push(f); }
+    return f;
+  }
+  function fieldNameFromElement(el) {
+    el = el || {};
+    var raw = String(el.label || el.name || el.placeholder || '').trim();
+    var key = raw.toLowerCase();
+    var rules = [
+      [/确认密码|重复密码|再次.*密码|confirm.*(pass|pwd)|re.*pass/, '确认密码'],
+      [/密码|pass(word|wd)?|pwd/, '密码'],
+      [/用户名|账号|user(name)?|account|login/, '用户名'],
+      [/邮箱|e-?mail/, '邮箱'],
+      [/手机|电话|phone|mobile|tel/, '手机号'],
+      [/验证码|captcha|code/, '验证码']
+    ];
+    for (var i = 0; i < rules.length; i++) if (rules[i][0].test(key) || rules[i][0].test(raw)) return rules[i][1];
+    var cleaned = raw.replace(/^请(您)?(输入|填写|再次输入|重新输入|选择)?/, '').replace(/^(输入|填写)/, '').trim();
+    return cleaned || ('字段' + state.nextFid);
+  }
+  function vpFieldItems(vp) {
+    return vp.fields.filter(function (f) { return f.content.trim(); }).map(function (f) {
+      return { name: f.name, selector: f.selector, value: f.content };
+    });
+  }
+  function renderFields(vp) {
+    var box = vp.el.fields;
+    if (!box) return;
+    box.innerHTML = '';
+    if (!vp.fields.length) {
+      var empty = document.createElement('div');
+      empty.className = 'vp-fields-empty';
+      empty.textContent = '尚未选取输入框：点「① 选取输入框」后在画面里点选（可连续选取用户名、密码等多个输入框）';
+      box.appendChild(empty);
+      return;
+    }
+    var disabled = state.busy || !vp.id;
+    vp.fields.forEach(function (f) {
+      var row = document.createElement('div');
+      row.className = 'vp-field';
+      row.dataset.fid = String(f.fid);
+      var head = document.createElement('div'); head.className = 'vp-field-head';
+      var name = document.createElement('span'); name.className = 'vp-field-name'; name.textContent = f.name;
+      var sel = document.createElement('span'); sel.className = 'vp-field-sel mono'; sel.textContent = f.selector; sel.title = f.selector;
+      var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'vp-field-remove btn tiny ghost'; rm.dataset.act = 'remove-field'; rm.textContent = '移除'; rm.title = '移除该字段（仅此视口）';
+      head.appendChild(name); head.appendChild(sel); head.appendChild(rm);
+      var ta = document.createElement('textarea');
+      ta.className = 'vp-content vp-field-content';
+      ta.rows = 2;
+      ta.placeholder = '输入“' + f.name + '”的内容（仅视口 ' + vp.vid + ' 使用）';
+      ta.value = f.content;
+      ta.disabled = disabled;
+      ta.setAttribute('aria-label', '视口 ' + vp.vid + ' 的' + f.name + '内容');
+      row.appendChild(head); row.appendChild(ta);
+      box.appendChild(row);
+    });
+  }
+
   // ---------- 按钮状态 ----------
   function setBusy(v) { state.busy = v; updateButtons(); }
   function updateButtons() {
@@ -532,8 +659,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     $('openAllBtn').disabled = busy;
     $('allUrl').disabled = busy;
     $('activeVp').disabled = busy;
-    $('importAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.content.trim(); });
+    $('importAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && vpFieldItems(v).length; });
     $('confirmAllBtn').disabled = busy || !state.viewports.some(function (v) { return v.id && v.confirmBtn; });
+    $('batchFillBtn').disabled = busy || !$('batchField').value || !state.viewports.some(function (v) { return !!v.id; });
     $('addField').disabled = busy;
     $('fillFields').disabled = busy || !activeVpConnected();
     $('run').disabled = busy || !activeVpConnected();
@@ -545,8 +673,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       vp.el.refreshBtn.disabled = busy || !has;
       vp.el.pickInputBtn.disabled = busy || !has;
       vp.el.pickConfirmBtn.disabled = busy || !has;
-      vp.el.content.disabled = busy || !has;
-      vp.el.importBtn.disabled = busy || !has || !vp.content.trim();
+      Array.prototype.forEach.call(vp.el.fields.querySelectorAll('.vp-field-content'), function (ta) { ta.disabled = busy || !has; });
+      vp.el.importBtn.disabled = busy || !has || !vp.fields.some(function (f) { return f.content.trim(); });
       vp.el.closeBtn.disabled = busy || state.viewports.length <= 1;
       vp.el.pickInputBtn.classList.toggle('active', vp.picking === 'input');
       vp.el.pickConfirmBtn.classList.toggle('active', vp.picking === 'button');
@@ -589,12 +717,12 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       var text = document.createElement('span'); text.className = 'sum-text';
       var parts = [];
       parts.push(vp.id ? '已连接' : '未打开');
-      parts.push(vp.selected ? ('输入框：' + describeElement(vp.selected.element)) : '未选输入框');
-      parts.push(vp.content.trim() ? ('内容 ' + vp.content.length + ' 字') : '未填内容');
+      if (!vp.fields.length) parts.push('未选输入框');
+      else vp.fields.forEach(function (f) { parts.push(f.name + (f.content.trim() ? '（已填）' : '（未填）')); });
       parts.push(vp.confirmBtn ? ('确认按钮：' + (vp.confirmBtn.label || '已选')) : '未选确认按钮');
       text.textContent = parts.join(' · ');
       var dot = document.createElement('span');
-      dot.className = 'sum-dot' + (vp.id && vp.content.trim() ? ' ready' : '');
+      dot.className = 'sum-dot' + (vp.id && vp.fields.some(function (f) { return f.content.trim(); }) ? ' ready' : '');
       row.appendChild(badge); row.appendChild(text); row.appendChild(dot);
       row.addEventListener('click', function () { setActive(vp); vp.el.card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
       box.appendChild(row);
@@ -625,11 +753,6 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.el.empty.classList.add('hidden');
   }
   function renderPicked(vp) {
-    var sel = vp.selected;
-    vp.el.pickedMini.classList.toggle('hidden', !sel);
-    vp.el.pickedSel.classList.toggle('hidden', !sel);
-    vp.el.pickedMiniText.textContent = sel ? ('已选中：' + describeElement(sel.element)) : '';
-    vp.el.pickedSel.textContent = sel ? sel.selector : '';
     var c = vp.confirmBtn;
     vp.el.confirmMini.classList.toggle('hidden', !c);
     vp.el.confirmMiniText.textContent = c ? ('确认按钮：' + (c.label || c.selector)) : '';
@@ -670,28 +793,40 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       if (v.picking) { v.picking = null; v.syncFrom = null; applyPickingUI(v); }
     });
   }
-  async function syncSelection(source, kind, info) {
+  async function syncConfirmSelection(source, info) {
     var targets = connectedTargets(source);
     if (!targets.length) return { ok: 0, failed: [] };
     var results = await Promise.all(targets.map(async function (tv) {
       try {
-        var res = await api('/api/inspect', { id: tv.id, selector: info.selector, kind: kind });
-        if (kind === 'button') {
-          tv.confirmBtn = { selector: res.selector || info.selector, label: res.label || info.label || '' };
-          renderPicked(tv);
-          setVpMsg(tv, 'ok', '已同步选取确认按钮：' + (tv.confirmBtn.label || tv.confirmBtn.selector));
-        } else {
-          tv.selected = { selector: res.selector || info.selector, element: res.element || info.element || {} };
-          renderPicked(tv);
-          setVpMsg(tv, 'ok', '已同步选中' + describeElement(tv.selected.element) + '（内容请在本视口单独填写）');
-        }
+        var res = await api('/api/inspect', { id: tv.id, selector: info.selector, kind: 'button' });
+        tv.confirmBtn = { selector: res.selector || info.selector, label: res.label || info.label || '' };
+        renderPicked(tv);
+        setVpMsg(tv, 'ok', '已同步选取确认按钮：' + (tv.confirmBtn.label || tv.confirmBtn.selector));
         return { vp: tv, ok: true };
       } catch (e) {
-        setVpMsg(tv, 'warn', '未能同步选取：' + e.message);
+        setVpMsg(tv, 'warn', '未能同步选取确认按钮：' + e.message);
         return { vp: tv, ok: false, error: e.message };
       }
     }));
     renderSummary(); updateButtons();
+    return { ok: results.filter(function (r) { return r.ok; }).length, failed: results.filter(function (r) { return !r.ok; }) };
+  }
+  async function syncFieldSelection(source, info) {
+    var targets = connectedTargets(source);
+    if (!targets.length) return { ok: 0, failed: [] };
+    var results = await Promise.all(targets.map(async function (tv) {
+      try {
+        var res = await api('/api/inspect', { id: tv.id, selector: info.selector, kind: 'input' });
+        var f = upsertField(tv, info.name, res.selector || info.selector, res.element || info.element || {});
+        renderFields(tv);
+        setVpMsg(tv, 'ok', '已同步字段「' + f.name + '」（内容请在本视口单独填写）');
+        return { vp: tv, ok: true };
+      } catch (e) {
+        setVpMsg(tv, 'warn', '未能同步选取「' + info.name + '」：' + e.message);
+        return { vp: tv, ok: false, error: e.message };
+      }
+    }));
+    renderSummary(); renderBatchFields(); updateButtons();
     return { ok: results.filter(function (r) { return r.ok; }).length, failed: results.filter(function (r) { return !r.ok; }) };
   }
   function syncNote(synced) {
@@ -727,15 +862,15 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     $('vpGrid').appendChild(card);
     var q = function (s) { return card.querySelector(s); };
     var vp = {
-      vid: vid, id: null, title: '', pageUrl: '', selected: null, confirmBtn: null, content: '', picking: null, hoverAt: 0,
+      vid: vid, id: null, title: '', pageUrl: '', fields: [], confirmBtn: null, picking: null, hoverAt: 0,
       syncFrom: null, scrollPending: 0, scrollBusy: false, scrollTimer: null,
       el: {
         card: card, badge: q('.vp-badge'), title: q('.vp-title'), closeBtn: q('.vp-close'),
         urlInput: q('.vp-url'), openBtn: q('.vp-open'), refreshBtn: q('.vp-refresh'),
         preview: q('.vp-preview'), img: q('.vp-img'), flashLayer: q('.flash-layer'),
         pickHint: q('.pick-hint'), pickHintText: q('.pick-hint-text'), empty: q('.empty'),
-        pickInputBtn: q('.vp-pick-input'), pickInputText: q('.pick-input-text'), pickedMini: q('.picked-mini'), pickedMiniText: q('.picked-mini-text'), pickedSel: q('.picked-sel'),
-        content: q('.vp-content'), importBtn: q('.vp-import'),
+        pickInputBtn: q('.vp-pick-input'), pickInputText: q('.pick-input-text'),
+        fields: q('.vp-fields'), importBtn: q('.vp-import'),
         pickConfirmBtn: q('.vp-pick-confirm'), pickConfirmText: q('.pick-confirm-text'), confirmMini: q('.confirm-mini'), confirmMiniText: q('.confirm-mini-text'),
         msg: q('.vp-msg'), readText: q('.vp-text')
       }
@@ -743,10 +878,12 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.el.badge.textContent = '视口 ' + vid;
     vp.el.urlInput.value = url || 'https://example.com';
     state.viewports.push(vp);
+    renderFields(vp);
     updateActiveSelect();
     setActive(vp);
     updateButtons();
     updateConn();
+    renderBatchFields();
     return vp;
   }
 
@@ -766,13 +903,12 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         var data = await api('/api/open', { url: url });
         if (oldId) api('/api/close', { id: oldId }).catch(function () {});
         vp.id = data.id;
-        vp.selected = null; vp.confirmBtn = null; vp.content = ''; vp.picking = null; vp.syncFrom = null;
+        vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
         vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
-        vp.el.content.value = '';
         vp.el.urlInput.value = data.url || url;
         vp.el.img.classList.remove('has-img');
         vp.el.empty.classList.remove('hidden');
-        renderPicked(vp); applyPickingUI(vp);
+        renderFields(vp); renderPicked(vp); applyPickingUI(vp);
         applyData(vp, data);
         setVpMsg(vp, 'ok', '已打开：' + (data.title || url));
         return { vp: vp, ok: true };
@@ -793,6 +929,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     }
     var sp = $('openAllBtn').querySelector('.spin'); if (sp) sp.remove();
     $('openAllText').textContent = '所有视口打开此网址';
+    renderBatchFields();
     setBusy(false);
   }
 
@@ -808,16 +945,16 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       var data = await api('/api/open', { url: url });
       if (oldId) api('/api/close', { id: oldId }).catch(function () {});
       vp.id = data.id;
-      vp.selected = null; vp.confirmBtn = null; vp.content = ''; vp.picking = null; vp.syncFrom = null;
+      vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
       vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
-      vp.el.content.value = '';
       vp.el.urlInput.value = data.url || url;
       vp.el.img.classList.remove('has-img');
       vp.el.empty.classList.remove('hidden');
-      renderPicked(vp); applyPickingUI(vp);
+      renderFields(vp); renderPicked(vp); applyPickingUI(vp);
       applyData(vp, data);
       setVpMsg(vp, 'ok', '已连接：' + (data.title || url) + '，可开始选取输入框');
       updateActiveSelect();
+      renderBatchFields();
     } catch (e) {
       setVpMsg(vp, 'error', '打开失败：' + e.message);
     } finally {
@@ -843,7 +980,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.el.card.remove();
     state.viewports = state.viewports.filter(function (v) { return v !== vp; });
     if (state.activeVid === vp.vid) setActive(state.viewports[state.viewports.length - 1]);
-    updateActiveSelect(); renderSummary(); updateButtons(); updateConn();
+    updateActiveSelect(); renderSummary(); updateButtons(); updateConn(); renderBatchFields();
   }
 
   // ---------- 选取 ----------
@@ -894,12 +1031,14 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         var r = await api('/api/pick-selector', { id: vp.id, x: x, y: y });
         vp.picking = null; vp.syncFrom = null; applyPickingUI(vp);
         clearAllPicking();
-        vp.selected = { selector: r.selector, element: r.element || {} };
-        renderPicked(vp);
-        var synced = state.sync ? await syncSelection(vp, 'input', { selector: r.selector, element: r.element || {}, x: x, y: y }) : null;
-        setVpMsg(vp, synced && synced.failed.length ? 'warn' : 'ok', '已选中' + describeElement(r.element) + '，填写内容后点「导入此视口」或左侧「一键导入全部内容」' + syncNote(synced));
-        vp.el.content.focus();
-        renderSummary(); updateButtons();
+        var fname = fieldNameFromElement(r.element);
+        var field = upsertField(vp, fname, r.selector, r.element || {});
+        renderFields(vp);
+        var synced = state.sync ? await syncFieldSelection(vp, { name: field.name, selector: r.selector, element: r.element || {} }) : null;
+        setVpMsg(vp, synced && synced.failed.length ? 'warn' : 'ok', '已添加字段「' + field.name + '」' + (field.content.trim() ? '（已保留原内容）' : '') + '，在此填写该字段内容，导入时一起写入；可继续点「① 选取输入框」添加其他字段' + syncNote(synced));
+        var ta = vp.el.fields.querySelector('.vp-field[data-fid="' + field.fid + '"] .vp-field-content');
+        if (ta) ta.focus();
+        renderSummary(); renderBatchFields(); updateButtons();
       } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
       return;
     }
@@ -910,7 +1049,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         clearAllPicking();
         vp.confirmBtn = { selector: rb.selector, label: rb.label };
         renderPicked(vp);
-        var syncedBtn = state.sync ? await syncSelection(vp, 'button', { selector: rb.selector, label: rb.label, x: x, y: y }) : null;
+        var syncedBtn = state.sync ? await syncConfirmSelection(vp, { selector: rb.selector, label: rb.label, x: x, y: y }) : null;
         setVpMsg(vp, syncedBtn && syncedBtn.failed.length ? 'warn' : 'ok', '已选取确认按钮：' + (rb.label || rb.selector) + '，导入内容后点左侧「确认」提交并校验' + syncNote(syncedBtn));
         renderSummary(); updateButtons();
       } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
@@ -924,21 +1063,27 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     finally { setBusy(false); $('typeProxy').focus({ preventScroll: true }); }
   }
 
-  // ---------- 导入（单视口 / 全部） ----------
+  // ---------- 导入（单视口 / 全部）：每个视口一次导入它自己的所有已填字段 ----------
   async function importViewport(vp) {
+    var items = vpFieldItems(vp);
+    if (!items.length) { setVpMsg(vp, 'error', '请先填写至少一个字段的内容'); return { vp: vp, ok: false, error: '没有可导入的内容' }; }
     try {
-      var data = await api('/api/import', {
-        id: vp.id,
-        selector: vp.selected ? vp.selected.selector : '',
-        value: vp.content,
-        name: vp.selected ? (elementName(vp.selected.element) || '输入框') : '输入框'
-      });
+      var data = await api('/api/fill-many', { id: vp.id, fields: items });
       applyData(vp, data);
-      if (data.filled && data.filled.rect) flashRect(vp, data.filled.rect);
-      var partial = data.filled && data.filled.complete === false;
-      var label = vp.selected ? describeElement(vp.selected.element) : ((data.filled && data.filled.name && data.filled.name !== '输入框') ? ('“' + data.filled.name + '”输入框') : '输入框');
-      setVpMsg(vp, partial ? 'warn' : 'ok', '已导入到' + label + '（' + vp.content.length + ' 个字符）' + (partial ? '，网页只接受了部分内容' : ''));
-      return { vp: vp, ok: true, partial: !!partial };
+      if (data.highlights && data.highlights.length) data.highlights.forEach(function (r) { flashRect(vp, r); });
+      var failed = data.failed || [], completed = data.completed || [], partial = data.partial || [];
+      if (!failed.length && !completed.length) {
+        setVpMsg(vp, 'warn', '未找到可写入的输入框，请重新点「① 选取输入框」选取字段');
+        return { vp: vp, ok: false, error: '未找到可写入的输入框' };
+      }
+      var msg;
+      if (failed.length) {
+        msg = '已导入 ' + completed.length + ' 项' + (completed.length ? '：' + completed.join('、') : '') + '；' + failed.length + ' 项失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；');
+      } else {
+        msg = '已导入 ' + completed.length + ' 项：' + completed.join('、') + (partial.length ? '（' + partial.join('、') + ' 网页只接受了部分内容）' : '');
+      }
+      setVpMsg(vp, failed.length ? 'error' : (partial.length ? 'warn' : 'ok'), msg);
+      return { vp: vp, ok: !failed.length, partial: partial.length > 0, error: failed.length ? failed.map(function (f) { return f.name + '：' + f.error; }).join('；') : '' };
     } catch (err) {
       setVpMsg(vp, 'error', '导入失败：' + err.message);
       return { vp: vp, ok: false, error: err.message };
@@ -948,7 +1093,12 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   async function importOne(vp) {
     if (state.busy) return;
     if (!vp.id) { setVpMsg(vp, 'error', '请先打开该视口的网页'); return; }
-    if (!vp.content.trim()) { setVpMsg(vp, 'error', '请先输入要导入的内容'); vp.el.content.focus(); return; }
+    if (!vpFieldItems(vp).length) {
+      setVpMsg(vp, 'error', '请先在字段内容框里输入要导入的内容');
+      var first = vp.el.fields.querySelector('.vp-field-content');
+      if (first) first.focus();
+      return;
+    }
     setBusy(true);
     setStatus('正在向视口 ' + vp.vid + ' 导入内容…', 'info');
     var r = await importViewport(vp);
@@ -959,8 +1109,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
 
   async function importAll() {
     if (state.busy) return;
-    var targets = state.viewports.filter(function (v) { return v.id && v.content.trim(); });
-    if (!targets.length) { setStatus('请先在至少一个已打开的视口中填写要导入的内容', 'error'); return; }
+    var targets = state.viewports.filter(function (v) { return v.id && vpFieldItems(v).length; });
+    if (!targets.length) { setStatus('请先在至少一个已打开的视口字段里填写要导入的内容', 'error'); return; }
     setBusy(true);
     $('importAllText').textContent = '正在导入…';
     $('importAllBtn').insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
@@ -1032,6 +1182,115 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setBusy(false);
   }
 
+  // ---------- 字段移除 / 批量生成内容 ----------
+  function removeField(vp, fid) {
+    if (state.busy) return;
+    var f = fieldByFid(vp, fid);
+    if (!f) return;
+    vp.fields = vp.fields.filter(function (x) { return x.fid !== fid; });
+    renderFields(vp); renderSummary(); renderBatchFields(); updateButtons();
+    setVpMsg(vp, 'info', '已移除字段「' + f.name + '」（其他视口不受影响）');
+  }
+  function batchPlan() {
+    var rows = [];
+    if (state.batchMode === 'seq') {
+      var prefix = $('batchPrefix').value;
+      var startRaw = $('batchStart').value.trim();
+      var stepRaw = $('batchStep').value.trim();
+      if (!/^\d+$/.test(startRaw)) return { valid: false, error: '起始数字必须是非负整数，例如 1111', rows: [] };
+      if (!/^-?\d+$/.test(stepRaw)) return { valid: false, error: '步长必须是整数，例如 1', rows: [] };
+      var start = parseInt(startRaw, 10), step = parseInt(stepRaw, 10);
+      var pad = (startRaw.length > 1 && startRaw.charAt(0) === '0') ? startRaw.length : 0;
+      state.viewports.forEach(function (vp, i) {
+        var n = start + i * step;
+        var s;
+        if (n < 0) s = String(n);
+        else { s = String(n); if (pad) { while (s.length < pad) s = '0' + s; } }
+        rows.push({ vp: vp, value: prefix + s });
+      });
+      return { valid: true, rows: rows };
+    }
+    var lines = $('batchText').value.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) { return l !== ''; });
+    state.viewports.forEach(function (vp, i) {
+      rows.push({ vp: vp, value: i < lines.length ? lines[i] : null });
+    });
+    return { valid: true, rows: rows, extra: Math.max(0, lines.length - state.viewports.length) };
+  }
+  function renderBatchPreview() {
+    var box = $('batchPreview');
+    if (!box) return;
+    box.innerHTML = '';
+    var field = $('batchField').value;
+    var plan = batchPlan();
+    if (!plan.valid) {
+      var err = document.createElement('div'); err.className = 'batch-err'; err.textContent = plan.error; box.appendChild(err);
+      return;
+    }
+    plan.rows.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'batch-row';
+      var badge = document.createElement('span'); badge.className = 'vp-badge sm'; badge.textContent = '视口 ' + r.vp.vid;
+      var val = document.createElement('span'); val.className = 'batch-val';
+      var skip = '';
+      if (!r.vp.id) skip = '未打开，跳过';
+      else if (r.value === null || r.value === '') skip = '无内容，跳过';
+      if (skip) { row.className += ' skip'; val.textContent = skip; }
+      else { val.textContent = (field ? field + ' = ' : '') + r.value; val.title = r.value; }
+      row.appendChild(badge); row.appendChild(val); box.appendChild(row);
+    });
+    if (plan.extra) {
+      var more = document.createElement('div'); more.className = 'batch-row skip';
+      var s = document.createElement('span'); s.className = 'batch-val'; s.textContent = '还有 ' + plan.extra + ' 行内容超出视口数量，已忽略';
+      more.appendChild(s); box.appendChild(more);
+    }
+  }
+  function renderBatchFields() {
+    var sel = $('batchField');
+    if (!sel) return;
+    var cur = sel.value;
+    var names = [];
+    state.viewports.forEach(function (vp) {
+      vp.fields.forEach(function (f) { if (names.indexOf(f.name) === -1) names.push(f.name); });
+    });
+    sel.innerHTML = '';
+    if (!names.length) {
+      var o = document.createElement('option'); o.value = ''; o.textContent = '（请先选取输入框，自动生成字段）'; sel.appendChild(o);
+    } else {
+      names.forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+      if (names.indexOf(cur) !== -1) sel.value = cur;
+    }
+    renderBatchPreview();
+    updateButtons();
+  }
+  function fillBatch() {
+    if (state.busy) return;
+    var name = $('batchField').value;
+    if (!name) { setStatus('请先在各视口点「① 选取输入框」选取输入框（如用户名、密码），再批量填充内容', 'error'); return; }
+    var plan = batchPlan();
+    if (!plan.valid) { setStatus(plan.error, 'error'); return; }
+    var ref = null;
+    state.viewports.some(function (vp) { var f = fieldByName(vp, name); if (f) { ref = f; return true; } return false; });
+    var filled = [], skipped = [];
+    plan.rows.forEach(function (r) {
+      var vp = r.vp;
+      if (!vp.id) { skipped.push('视口' + vp.vid + '（未打开）'); return; }
+      if (r.value === null || r.value === '') { skipped.push('视口' + vp.vid + '（无内容）'); return; }
+      var f = fieldByName(vp, name);
+      if (!f && ref) {
+        f = { fid: state.nextFid++, name: ref.name, selector: ref.selector, element: ref.element || {}, content: '' };
+        vp.fields.push(f);
+      }
+      if (!f) { skipped.push('视口' + vp.vid + '（没有该字段）'); return; }
+      f.content = r.value;
+      filled.push('视口' + vp.vid + ' = ' + r.value);
+    });
+    if (!filled.length) { setStatus('没有可填充的视口：请先打开视口并生成内容', 'error'); return; }
+    state.viewports.forEach(function (vp) { renderFields(vp); });
+    renderSummary(); renderBatchFields(); updateButtons();
+    var msg = '已把「' + name + '」的内容填充到 ' + filled.length + ' 个视口：' + filled.join('、') + (skipped.length ? '；跳过：' + skipped.join('、') : '');
+    showGlobalResult('ok', msg);
+    setStatus('内容已填充到各视口的内容框（尚未导入网页），可检查或手动修改后点「一键导入全部内容」', 'ok');
+  }
+
   // ---------- 视口网格事件 ----------
   $('vpGrid').addEventListener('click', function (e) {
     var card = e.target.closest ? e.target.closest('.vp-card') : null;
@@ -1049,6 +1308,10 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     else if (act === 'pick-input') togglePick(vp, 'input');
     else if (act === 'pick-confirm') togglePick(vp, 'button');
     else if (act === 'import-one') importOne(vp);
+    else if (act === 'remove-field') {
+      var frow = actEl.closest('.vp-field');
+      if (frow) removeField(vp, Number(frow.dataset.fid));
+    }
   });
 
   $('vpGrid').addEventListener('input', function (e) {
@@ -1056,15 +1319,16 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (!card) return;
     var vp = vpByVid(Number(card.dataset.vid));
     if (!vp) return;
-    if (e.target.classList.contains('vp-content')) {
-      vp.content = e.target.value;
-      renderSummary(); updateButtons();
+    if (e.target.classList.contains('vp-field-content')) {
+      var row = e.target.closest('.vp-field');
+      var f = row && fieldByFid(vp, Number(row.dataset.fid));
+      if (f) { f.content = e.target.value; renderSummary(); updateButtons(); }
     }
   });
 
   $('vpGrid').addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-    if (!e.target.classList.contains('vp-content')) return;
+    if (!e.target.classList.contains('vp-field-content')) return;
     e.preventDefault();
     var card = e.target.closest('.vp-card');
     var vp = card && vpByVid(Number(card.dataset.vid));
@@ -1150,6 +1414,25 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     }
     updateButtons();
   });
+
+  $('batchField').addEventListener('change', renderBatchPreview);
+  ['batchPrefix', 'batchStart', 'batchStep', 'batchText'].forEach(function (id) {
+    $(id).addEventListener('input', renderBatchPreview);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.seg-btn'), function (btn) {
+    btn.addEventListener('click', function () {
+      state.batchMode = btn.dataset.mode;
+      Array.prototype.forEach.call(document.querySelectorAll('.seg-btn'), function (b) {
+        var on = b === btn;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      $('batchSeq').classList.toggle('hidden', state.batchMode !== 'seq');
+      $('batchLines').classList.toggle('hidden', state.batchMode !== 'lines');
+      renderBatchPreview();
+    });
+  });
+  $('batchFillBtn').addEventListener('click', fillBatch);
 
   $('activeVp').addEventListener('change', function () {
     var vp = vpByVid(Number($('activeVp').value));
