@@ -611,6 +611,42 @@ async function pickClickable(page, x, y) {
   return null;
 }
 
+// ---------- 按选择器检查元素（供多视口同步选取：把源视口选中的元素同步到其他视口） ----------
+async function inspectSelection(page, selector, kind) {
+  const loc = selectorFor(page, selector).first();
+  const count = await loc.count();
+  if (!count) throw new Error('页面中没有找到同一个元素');
+  if (kind === 'button') {
+    const label = await loc.evaluate(el => String(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || el.localName).trim().replace(/\s+/g, ' ').slice(0, 24)).catch(() => '');
+    return { selector, label };
+  }
+  const element = await loc.evaluate(el => {
+    const tag = el.localName;
+    const attr = n => el.getAttribute(n);
+    const escAttr = v => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    let label = '';
+    const lab = el.closest && el.closest('label');
+    if (lab) label = (lab.innerText || '').trim().slice(0, 30);
+    if (!label && attr('aria-label')) label = attr('aria-label');
+    if (!label && el.id) {
+      const root = el.getRootNode() || document;
+      const l2 = root.querySelector ? root.querySelector(`label[for="${escAttr(el.id)}"]`) : null;
+      if (l2) label = (l2.innerText || '').trim().slice(0, 30);
+    }
+    if (!label && attr('placeholder')) label = attr('placeholder');
+    return {
+      tag,
+      type: (attr('type') || '').toLowerCase(),
+      name: attr('name') || '',
+      placeholder: attr('placeholder') || '',
+      label: label.slice(0, 30),
+      readonly: (tag === 'input' || tag === 'textarea') && el.hasAttribute('readonly'),
+      disabled: el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true'
+    };
+  });
+  return { selector, element };
+}
+
 // ---------- 确认按钮：点击并校验页面是否响应 ----------
 async function pageSnapshot(page) {
   return page.evaluate(() => ({ url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 4000) })).catch(() => ({ url: '', title: '', text: '' }));
@@ -731,6 +767,12 @@ async function handle(req, res) {
       const found = await pickClickable(page, x, y);
       if (!found) throw new Error('没有定位到按钮：请点击网页中的按钮或链接（如登录、提交、确认）');
       return json(res, 200, { selector: found.selector, label: found.label, frame: found.frame });
+    }
+    // 按选择器检查元素：多视口同步选取时，其他视口用它确认并读取同一元素的信息（不点击、不写入）
+    if (pathname === '/api/inspect') {
+      const selector = String(body.selector || '').trim();
+      if (!selector) throw new Error('缺少要同步的选择器');
+      return json(res, 200, await inspectSelection(page, selector, body.kind === 'button' ? 'button' : 'input'));
     }
     // 确认：点击该视口选取的确认按钮，并校验页面是否响应
     if (pathname === '/api/confirm') {
