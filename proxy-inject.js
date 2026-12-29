@@ -3,7 +3,9 @@
 (function () {
   'use strict';
   var cfg = window.__WO_CFG__ || { vp: '', base: location.href };
-  var PROXY = '/proxy?vp=' + encodeURIComponent(cfg.vp) + '&u=';
+  // 必须用绝对地址：页面里的 <base href="目标站点"> 会把相对地址解析到目标站点域名
+  var APP_ORIGIN = location.origin;
+  var PROXY = APP_ORIGIN + '/proxy?vp=' + encodeURIComponent(cfg.vp) + '&u=';
   function proxyUrl(u) { return PROXY + encodeURIComponent(u); }
   function abs(u) {
     if (u === null || u === undefined) return u;
@@ -115,7 +117,7 @@
     HTMLFormElement.prototype.submit = function () {
       try {
         var act = this.getAttribute('action') || cfg.base;
-        if (!/^\/proxy\?/.test(act)) this.setAttribute('action', toProxy(act));
+        if (String(act).indexOf('/proxy?vp=') === -1) this.setAttribute('action', toProxy(act));
       } catch (e) {}
       return osub.apply(this, arguments);
     };
@@ -141,7 +143,7 @@
             var val = s.slice(i + 1).split(';')[0].trim();
             cookieMap[name] = val;
             var x = new XMLHttpRequest();
-            x.open('POST', '/proxy-cookie?vp=' + encodeURIComponent(cfg.vp));
+            x.open('POST', APP_ORIGIN + '/proxy-cookie?vp=' + encodeURIComponent(cfg.vp));
             x.setRequestHeader('content-type', 'application/json');
             x.send(JSON.stringify({ name: name, value: val, url: cfg.base }));
           } catch (e) {}
@@ -155,7 +157,7 @@
     try {
       if (!el || el.tagName !== 'IFRAME') return;
       var src = el.getAttribute('src');
-      if (!src || /^\/proxy\?/.test(src) || /^(about:|data:|javascript:)/i.test(src)) return;
+      if (!src || src.indexOf('/proxy?vp=') !== -1 || /^(about:|data:|javascript:)/i.test(src)) return;
       el.setAttribute('src', toProxy(src));
     } catch (e) {}
   }
