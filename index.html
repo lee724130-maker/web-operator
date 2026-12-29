@@ -202,6 +202,15 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .stage{position:relative;width:100%;min-height:230px;display:flex;align-items:flex-start;justify-content:center}
 .vp-img{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease;background:#eef1f6;outline:none}
 .vp-img.has-img{opacity:1}
+.vp-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;display:block;opacity:0;transition:opacity .28s ease}
+.vp-frame.has-frame{opacity:1}
+.stage.native{aspect-ratio:1440/900;min-height:230px}
+.stage.native .vp-img{display:none}
+.stage.native .empty{display:none}
+.vp-preview.native{overflow:hidden}
+.vp-native{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#1d4ed8;background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.28);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
+.vp-native::before{content:"";width:6px;height:6px;border-radius:50%;background:#2563eb}
+.vp-preview.picking .vp-frame{outline:2px solid rgba(37,99,235,.6);outline-offset:-2px}
 .vp-live{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#059669;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
 .vp-live::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;animation:livePulse 1.7s ease-out infinite}
 @keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}70%{box-shadow:0 0 0 6px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
@@ -482,6 +491,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   <article class="vp-card">
     <header class="vp-head">
       <span class="vp-badge"></span>
+      <span class="vp-native hidden" title="原生模式：iframe 直接渲染真实网页，可直接点击、输入、滚动">原生</span>
       <span class="vp-live hidden" title="实时画面通道已连接（即时刷新）">实时</span>
       <span class="pill vp-title">等待连接</span>
       <button type="button" class="vp-close btn tiny ghost" data-act="close" title="关闭此视口">关闭</button>
@@ -494,6 +504,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     <div class="vp-preview preview">
       <div class="stage">
         <canvas class="vp-img" width="1440" height="900" aria-label="网站页面实时画面"></canvas>
+        <iframe class="vp-frame hidden" title="网页内容（原生浏览器）" aria-label="网页内容"></iframe>
         <div class="flash-layer"></div>
         <div class="pick-hint hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
@@ -538,7 +549,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var IMG_W = 1440, IMG_H = 900;
-  var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false, sync: false, nextFid: 1, batchMode: 'seq' };
+  var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false, sync: false, nextFid: 1, batchMode: 'seq', forceStream: /[?&]mode=stream\b/.test(location.search) };
   var stats = { frames: 0 };
 
   // ---------- 图标 ----------
@@ -693,8 +704,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   function updateConn() {
     var total = state.viewports.length;
     var on = state.viewports.filter(function (v) { return !!v.id; }).length;
+    var nativeOn = state.viewports.filter(function (v) { return !!v.id && v.mode === 'native'; }).length;
     $('conn').classList.toggle('on', on > 0);
-    $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口' + (stream.ready ? ' · 实时' : '')) : '尚未打开视口';
+    $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口' + (nativeOn ? ' · 原生' : '') + (stream.ready ? ' · 实时' : '')) : '尚未打开视口';
     $('vpCount').textContent = String(total);
   }
   function updateActiveSelect() {
@@ -745,6 +757,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   // ---------- 视口渲染 ----------
   function applyData(vp, data) {
     if (!data) return;
+    if (vp.mode === 'native') return; // 原生模式由 iframe 自身渲染，不接收服务端截图
     if (data.title !== undefined) { vp.title = data.title || ''; vp.el.title.textContent = data.title || '无标题'; }
     if (data.url !== undefined) { vp.pageUrl = data.url || ''; vp.el.title.title = vp.pageUrl; }
     if (data.text !== undefined) vp.el.readText.textContent = data.text || '(页面没有可读正文)';
@@ -775,7 +788,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       if (stream.ws !== sock) return;
       stream.ready = true;
       document.body.classList.add('stream-on');
-      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'sub', id: vp.id }); });
+      state.viewports.forEach(function (vp) { if (vp.id && vp.mode !== 'native') wsSend({ t: 'sub', id: vp.id }); });
       updateConn();
     };
     sock.onmessage = function (ev) {
@@ -879,6 +892,11 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   // 直接操作（点击/输入/滚动）走实时通道后，延迟刷新一次页面标题与「页面文字」摘要（不带截图）
   function touchVp(vp) {
     if (!vp || !vp.id) return;
+    if (vp.mode === 'native') {
+      clearTimeout(vp.textTimer);
+      vp.textTimer = setTimeout(function () { vp.textTimer = null; if (vp.mode === 'native') syncNativeInfo(vp); }, 400);
+      return;
+    }
     clearTimeout(vp.textTimer);
     vp.textTimer = setTimeout(function () {
       vp.textTimer = null;
@@ -918,6 +936,651 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setTimeout(function () { box.remove(); }, 1750);
   }
 
+  // ==================== 原生模式（iframe 直接渲染真实网页） ====================
+  // 思路：服务端同源反向代理（/proxy）把目标网页加载到 iframe 中，父页面与 iframe 同源，
+  // 可直接读写真实 DOM：点击/输入/滚动完全由浏览器原生处理（零延迟），无需截图或坐标换算。
+  var IS_FIELD_MATCH = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+  var GENERIC_FIELD_CSS = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), textarea, [contenteditable]:not([contenteditable="false"])';
+  var CLICKABLE_CSS = 'button, a[href], input[type="submit"], input[type="button"], input[type="reset"], input[type="image"], [role="button"], [onclick], summary, label';
+
+  function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function nativeDoc(vp) { try { return vp.el.frame ? vp.el.frame.contentDocument : null; } catch (e) { return null; } }
+  function nativeWin(vp) { try { return vp.el.frame ? vp.el.frame.contentWindow : null; } catch (e) { return null; } }
+  function newProxyKey(vp) { return 'v' + vp.vid + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function proxySrc(key, url) { return location.origin + '/proxy?vp=' + encodeURIComponent(key) + '&u=' + encodeURIComponent(url); }
+
+  function cleanupVpConnection(vp) {
+    var oldId = vp.id;
+    if (oldId && oldId.indexOf('native:') !== 0) {
+      unsubId(oldId);
+      api('/api/close', { id: oldId }).catch(function () {});
+    }
+    if (vp.proxyKey) api('/api/proxy-close', { vp: vp.proxyKey }).catch(function () {});
+    vp.mode = null;
+    vp.id = null;
+    vp.proxyKey = null;
+    vp.nativeUrl = '';
+    vp.nativeReady = false;
+    vp._nativeLoadCb = null;
+    vp._navResolve = null;
+    vp.stream = false; updateLive(vp);
+    if (vp.el.native) vp.el.native.classList.add('hidden');
+    vp.framePending = null; vp.frameBusy = false;
+    if (vp.el.frame) {
+      try { vp.el.frame.src = 'about:blank'; } catch (e) {}
+      vp.el.frame.classList.add('hidden');
+      vp.el.frame.classList.remove('has-frame');
+    }
+    if (vp.el.stage) vp.el.stage.classList.remove('native');
+    if (vp.el.preview) vp.el.preview.classList.remove('native');
+    vp.el.img.style.cursor = '';
+    if (vp.ctx) vp.ctx.clearRect(0, 0, IMG_W, IMG_H);
+    vp.el.img.classList.remove('has-img');
+    vp.el.empty.classList.remove('hidden');
+  }
+  function resetVpState(vp) {
+    vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
+    vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
+    vp._lastTop = 0; vp._syncScroll = false;
+    renderFields(vp); renderPicked(vp); applyPickingUI(vp);
+  }
+
+  function syncNativeInfo(vp) {
+    if (vp.mode !== 'native') return;
+    var doc = nativeDoc(vp), win = nativeWin(vp);
+    if (!doc || !doc.documentElement) return;
+    try {
+      var base = (win && win.__WO__ && win.__WO__.base) || vp.nativeUrl || '';
+      vp.pageUrl = base;
+      vp.title = doc.title || '';
+      vp.el.title.textContent = doc.title || '无标题';
+      vp.el.title.title = vp.pageUrl;
+      var text = (doc.body && doc.body.innerText) || '';
+      vp.el.readText.textContent = text.slice(0, 4000) || '(页面没有可读正文)';
+    } catch (e) {}
+    updateActiveSelect(); renderSummary(); updateConn();
+  }
+
+  function bindNativeFrame(vp) {
+    if (!vp.el.frame) return;
+    vp.el.frame.addEventListener('load', function () { onNativeFrameLoad(vp); });
+  }
+
+  function onNativeFrameLoad(vp) {
+    if (vp.mode !== 'native' || !vp.nativeUrl) return;
+    var doc = nativeDoc(vp);
+    if (!doc || !doc.documentElement) return;
+    var err = doc.documentElement.getAttribute('data-wo-error');
+    if (err) {
+      if (vp._nativeLoadCb) { var cb = vp._nativeLoadCb; vp._nativeLoadCb = null; cb({ ok: false, error: err }); }
+      return;
+    }
+    vp.nativeReady = true;
+    attachNativeDoc(vp, doc, nativeWin(vp));
+    syncNativeInfo(vp);
+    vp.el.frame.classList.add('has-frame');
+    vp.el.empty.classList.add('hidden');
+    if (vp.el.native) vp.el.native.classList.remove('hidden');
+    if (vp._firstLoad) {
+      vp._firstLoad = false;
+      setVpMsg(vp, 'ok', '已打开：' + (doc.title || vp.nativeUrl) + '（原生模式：可直接操作网页）');
+    }
+    if (vp._navResolve) { var nr = vp._navResolve; vp._navResolve = null; nr(); }
+    if (vp._nativeLoadCb) { var cb2 = vp._nativeLoadCb; vp._nativeLoadCb = null; cb2({ ok: true }); }
+    renderSummary(); updateButtons();
+  }
+
+  function attachNativeDoc(vp, doc, win) {
+    if (!doc || !doc.documentElement || !win) return;
+    if (doc.documentElement.__woBound === vp.proxyKey) return;
+    try { doc.documentElement.__woBound = vp.proxyKey; } catch (e) {}
+    doc.addEventListener('click', function (e) {
+      if (vp.picking) { onNativePickClick(vp, doc, win, e); return; }
+      setActive(vp);
+    }, true);
+    doc.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && vp.picking) {
+        vp.picking = null; vp.syncFrom = null; applyPickingUI(vp);
+        setVpMsg(vp, '', ''); updateButtons();
+        try { e.preventDefault(); } catch (err) {}
+      }
+    }, true);
+    try { win.addEventListener('scroll', function () { onNativeScroll(vp, win); }, { passive: true }); } catch (e) {}
+    try {
+      Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (f) {
+        try { if (f.contentDocument && f.contentDocument.documentElement) attachNativeDoc(vp, f.contentDocument, f.contentWindow); } catch (e) {}
+        f.addEventListener('load', function () { try { attachNativeDoc(vp, f.contentDocument, f.contentWindow); } catch (e) {} });
+      });
+    } catch (e) {}
+  }
+
+  function onNativeScroll(vp, win) {
+    if (!state.sync) { try { vp._lastTop = win.scrollY || 0; } catch (e) {} return; }
+    if (vp._syncScroll) return;
+    var top = 0;
+    try { top = win.scrollY || win.pageYOffset || 0; } catch (e) {}
+    var delta = top - (vp._lastTop || 0);
+    vp._lastTop = top;
+    if (!delta) return;
+    state.viewports.forEach(function (tv) {
+      if (tv === vp || !tv.id) return;
+      if (tv.mode === 'native') {
+        var tw = nativeWin(tv); if (!tw) return;
+        try { tv._syncScroll = true; tw.scrollTo(0, top); setTimeout(function () { tv._syncScroll = false; tv._lastTop = top; }, 140); } catch (e) {}
+      } else if (tv.mode === 'stream' && stream.ready) {
+        wsSend({ t: 'mouse', id: tv.id, type: 'wheel', x: 720, y: 450, deltaX: 0, deltaY: delta });
+      }
+    });
+  }
+  function nativeScrollBy(vp, dy) {
+    if (!vp || vp.mode !== 'native') return;
+    var win = nativeWin(vp); if (!win) return;
+    try { win.scrollBy(0, dy); } catch (e) {}
+  }
+
+  // ---- 选择器生成 / 元素描述 ----
+  function cssEsc(v) { try { if (window.CSS && CSS.escape) return CSS.escape(v); } catch (e) {} return String(v).replace(/[^a-zA-Z0-9_-]/g, function (c) { return '\\' + c; }); }
+  function escAttrJS(v) { return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+  function uniqueIn(root, sel) { try { return root.querySelectorAll(sel).length === 1; } catch (e) { return false; } }
+  function selectorOf(el, doc) {
+    var root = el.getRootNode ? el.getRootNode() : doc;
+    var tag = el.localName;
+    var attr = function (n) { return el.getAttribute(n); };
+    var cands = [];
+    if (el.id) cands.push('#' + cssEsc(el.id));
+    if (attr('name')) cands.push(tag + '[name="' + escAttrJS(attr('name')) + '"]');
+    if (attr('placeholder')) cands.push(tag + '[placeholder="' + escAttrJS(attr('placeholder')) + '"]');
+    if (attr('aria-label')) cands.push(tag + '[aria-label="' + escAttrJS(attr('aria-label')) + '"]');
+    if (attr('autocomplete') && attr('autocomplete') !== 'off') cands.push(tag + '[autocomplete="' + escAttrJS(attr('autocomplete')) + '"]');
+    var path = [];
+    for (var node = el; node && node.nodeType === 1 && node !== root && node !== doc.body && node !== doc.documentElement; node = node.parentElement) {
+      var part = node.localName;
+      var nm = node.getAttribute('name');
+      if (node.id && uniqueIn(root, '#' + cssEsc(node.id))) part = '#' + cssEsc(node.id);
+      else if (nm) part += '[name="' + escAttrJS(nm) + '"]';
+      var sibs = node.parentElement ? Array.prototype.filter.call(node.parentElement.children, function (s) { return s.localName === node.localName; }) : [];
+      if (sibs.length > 1) part += ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+      path.unshift(part);
+      var cand = path.join(' > ');
+      if (uniqueIn(root, cand)) { cands.push(cand); break; }
+    }
+    return cands.filter(function (c) { return uniqueIn(root, c); })[0] || cands[cands.length - 1] || tag;
+  }
+  function nativeFieldMeta(el) {
+    var tag = el.localName;
+    var attr = function (n) { return el.getAttribute(n); };
+    var label = '';
+    var lab = el.closest && el.closest('label');
+    if (lab) label = (lab.innerText || '').trim().slice(0, 30);
+    if (!label && attr('aria-label')) label = attr('aria-label');
+    if (!label && el.id) { try { var l2 = el.ownerDocument.querySelector('label[for="' + escAttrJS(el.id) + '"]'); if (l2) label = (l2.innerText || '').trim().slice(0, 30); } catch (e) {} }
+    if (!label && attr('placeholder')) label = attr('placeholder');
+    return {
+      tag: tag, type: (attr('type') || '').toLowerCase(), name: attr('name') || '', placeholder: attr('placeholder') || '', label: String(label).replace(/\s+/g, ' ').slice(0, 30),
+      readonly: (tag === 'input' || tag === 'textarea') && el.hasAttribute('readonly'),
+      disabled: (el.matches && el.matches(':disabled')) || attr('aria-disabled') === 'true'
+    };
+  }
+  function framePrefix(win) {
+    var parts = [];
+    try {
+      var cur = win;
+      while (cur && cur.parent && cur.parent !== cur.top && cur !== cur.top) {
+        var fe = cur.frameElement;
+        if (!fe) break;
+        parts.unshift(selectorOf(fe, fe.ownerDocument));
+        cur = cur.parent;
+      }
+    } catch (e) {}
+    return parts.join(' >>> ');
+  }
+  function querySelectorDeep(doc, selector) {
+    if (!doc) return null;
+    var parts = String(selector || '').split(/\s*>>>\s*/).filter(Boolean);
+    if (!parts.length) return null;
+    var root = doc;
+    for (var i = 0; i < parts.length; i++) {
+      var el = null;
+      try { el = root.querySelector(parts[i]); } catch (e) { return null; }
+      if (!el) return null;
+      if (i === parts.length - 1) return el;
+      try { root = el.contentDocument; } catch (e) { return null; }
+      if (!root) return null;
+    }
+    return null;
+  }
+
+  function pickTargetFromEvent(e, wantButton) {
+    var path = (e.composedPath && e.composedPath()) || [e.target];
+    var el = path[0] || e.target;
+    if (!el || el.nodeType !== 1) el = e.target;
+    if (!el || el.nodeType !== 1) return null;
+    if (wantButton) {
+      var btn = el.closest ? el.closest(CLICKABLE_CSS) : null;
+      if (!btn) {
+        var root = el.getRootNode ? el.getRootNode() : document;
+        for (var n = el; n && n !== root.body && n !== root.documentElement; n = n.parentElement) {
+          try { if (getComputedStyle(n).cursor === 'pointer') { btn = n; break; } } catch (err) { break; }
+        }
+      }
+      return btn;
+    }
+    var isField = function (x) { return !!x && x.nodeType === 1 && x.matches && x.matches(IS_FIELD_MATCH); };
+    if (isField(el)) return el;
+    var label = el.closest ? el.closest('label') : null;
+    if (label) { var c = label.control || (label.querySelector && label.querySelector('input,textarea,select')); if (isField(c)) return c; }
+    return null;
+  }
+
+  async function onNativePickClick(vp, doc, win, e) {
+    try { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
+    if (state.busy) return;
+    var wantBtn = vp.picking === 'button';
+    var el = pickTargetFromEvent(e, wantBtn);
+    if (!el) {
+      setVpMsg(vp, 'error', wantBtn ? '没有定位到按钮：请点击网页中的按钮或链接（如登录、提交、确认）' : '没有定位到输入框：请点击网页中真正可以输入文字的位置（输入框内部）');
+      return;
+    }
+    var selector = selectorOf(el, doc);
+    var prefix = framePrefix(win);
+    if (prefix) selector = prefix + ' >>> ' + selector;
+    if (wantBtn) {
+      var label = String(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || el.localName).trim().replace(/\s+/g, ' ').slice(0, 24);
+      vp.picking = null; vp.syncFrom = null; applyPickingUI(vp); clearAllPicking();
+      vp.confirmBtn = { selector: selector, label: label };
+      renderPicked(vp);
+      var syncedBtn = state.sync ? await syncConfirmSelection(vp, { selector: selector, label: label }) : null;
+      setVpMsg(vp, syncedBtn && syncedBtn.failed.length ? 'warn' : 'ok', '已选取确认按钮：' + (label || selector) + '，导入内容后点左侧「确认」提交并校验' + syncNote(syncedBtn));
+      renderSummary(); updateButtons();
+      return;
+    }
+    var meta = nativeFieldMeta(el);
+    meta.selector = selector;
+    if (vp.picking === 'input-row') {
+      vp.picking = null; applyPickingUI(vp);
+      var row = state.pendingRow; state.pendingRow = null;
+      if (row) {
+        row.querySelector('.fieldSelector').value = selector;
+        setRowState(row, 'ok', '已选取' + describeElement(meta));
+        row.querySelector('.fieldValue').focus();
+      }
+      setStatus('已为“' + ((row && row.querySelector('.fieldName').value) || '字段') + '”选取输入框，填写内容后点「批量导入」', 'ok');
+      updateButtons();
+      return;
+    }
+    vp.picking = null; vp.syncFrom = null; applyPickingUI(vp); clearAllPicking();
+    var fname = fieldNameFromElement(meta);
+    var field = upsertField(vp, fname, selector, meta);
+    renderFields(vp);
+    var synced = state.sync ? await syncFieldSelection(vp, { name: field.name, selector: selector, element: meta }) : null;
+    setVpMsg(vp, synced && synced.failed.length ? 'warn' : 'ok', '已添加字段「' + field.name + '」' + (field.content.trim() ? '（已保留原内容）' : '') + '，在此填写该字段内容，导入时一起写入；可继续点「① 选取输入框」添加其他字段' + syncNote(synced));
+    var ta = vp.el.fields.querySelector('.vp-field[data-fid="' + field.fid + '"] .vp-field-content');
+    if (ta) ta.focus();
+    renderSummary(); renderBatchFields(); updateButtons();
+  }
+
+  // ---- 宽松定位（不因找不到而拒绝导入） ----
+  function nameKeywordsJS(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return [];
+    var keys = [];
+    var add = function () { for (var i = 0; i < arguments.length; i++) if (arguments[i] && keys.indexOf(arguments[i]) === -1) keys.push(arguments[i]); };
+    add(raw);
+    if (/确认|再次|重复|confirm|repeat|re-?enter|retype/i.test(raw)) add('确认密码', '确认', '再次', '重复', 'confirm', 'repeat', 'repassword', 'retype');
+    if (/密码|password|pwd|pass/i.test(raw)) add('密码', 'password', 'passwd', 'pwd');
+    if (/用户名|账号|帐号|username|user|account|login/i.test(raw)) add('用户名', '账号', '帐号', 'username', 'user', 'account', 'login');
+    if (/邮箱|email|mail/i.test(raw)) add('邮箱', 'email', 'mail');
+    if (/手机|电话|phone|mobile|tel/i.test(raw)) add('手机', '手机号', '电话', 'phone', 'mobile', 'tel');
+    if (/验证码|校验码|code|captcha|verify/i.test(raw)) add('验证码', '校验码', 'captcha', 'verify', 'code');
+    if (/搜索|查找|search|query|keyword/i.test(raw)) add('搜索', 'search', 'keyword', 'query');
+    if (/昵称|nick/i.test(raw)) add('昵称', 'nick', 'nickname');
+    return keys;
+  }
+  function selectorCandidatesJS(selector, name) {
+    var parts = String(selector || '').split(/\s*>>>\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var last = parts[parts.length - 1] || '';
+    var list = [];
+    var add = function (s) { s = String(s || '').trim(); if (s && list.indexOf(s) === -1) list.push(s); };
+    if (last) {
+      add(last);
+      var stripped = last.replace(/:nth-of-type\(\d+\)/g, '');
+      if (stripped && stripped !== last) add(stripped);
+      var re = /\[(name|placeholder|aria-label|id|autocomplete|type|title)="((?:[^"\\]|\\.)*)"\]/g, m;
+      while ((m = re.exec(last))) add('[' + m[1] + '="' + m[2] + '"]');
+      var idm = last.match(/^#([^\s>]+)$/);
+      if (idm) add('[id="' + idm[1] + '"]');
+    }
+    nameKeywordsJS(name).forEach(function (k) {
+      add('[placeholder*="' + k + '" i]'); add('[aria-label*="' + k + '" i]'); add('[name*="' + k + '" i]'); add('[id*="' + k + '" i]');
+    });
+    return list;
+  }
+  function isVisibleJS(el) {
+    try { var r = el.getBoundingClientRect(); var cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; } catch (e) { return false; }
+  }
+  function fieldTextOfJS(el) {
+    var t = [el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.getAttribute('name'), el.id, el.getAttribute('title')].filter(Boolean).join(' ');
+    var lab = el.closest && el.closest('label');
+    if (lab) t += ' ' + (lab.innerText || '');
+    if (el.id) { try { var l2 = el.ownerDocument.querySelector('label[for="' + escAttrJS(el.id) + '"]'); if (l2) t += ' ' + (l2.innerText || ''); } catch (e) {} }
+    var prev = el.previousElementSibling;
+    if (prev && (prev.innerText || '').length < 30) t += ' ' + prev.innerText;
+    var parent = el.parentElement;
+    if (parent && (parent.innerText || '').length < 60) t += ' ' + parent.innerText;
+    return t.toLowerCase();
+  }
+  function nativeLocate(vp, field) {
+    var doc = nativeDoc(vp);
+    if (!doc || !doc.documentElement) throw new Error('页面尚未加载完成');
+    var list = selectorCandidatesJS(field.selector, field.name);
+    var hidden = null;
+    for (var i = 0; i < list.length; i++) {
+      var el = null;
+      try { el = querySelectorDeep(doc, list[i]); } catch (e) {}
+      if (!el) continue;
+      if (isVisibleJS(el)) return el;
+      if (!hidden) hidden = el;
+    }
+    try {
+      var act = doc.activeElement;
+      while (act && act.shadowRoot && act.shadowRoot.activeElement) act = act.shadowRoot.activeElement;
+      if (act && act.matches && act.matches(IS_FIELD_MATCH)) return act;
+    } catch (e) {}
+    var keys = nameKeywordsJS(field.name).map(function (k) { return String(k).toLowerCase(); });
+    if (keys.length) {
+      var all = doc.querySelectorAll('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
+      var best = null, bestScore = -1;
+      for (var j = 0; j < all.length; j++) {
+        var e2 = all[j];
+        var text = fieldTextOfJS(e2);
+        var s = -1;
+        keys.forEach(function (k, idx) { if (text.indexOf(k) !== -1) s = Math.max(s, 1000 - idx * 10 + (isVisibleJS(e2) ? 50 : 0)); });
+        if (s > bestScore) { bestScore = s; best = e2; }
+      }
+      if (best) return best;
+    }
+    if (hidden) return hidden;
+    var fields = doc.querySelectorAll(GENERIC_FIELD_CSS);
+    for (var k = 0; k < fields.length; k++) if (isVisibleJS(fields[k])) return fields[k];
+    return fields[0] || null;
+  }
+
+  function nativeSetValue(el, value) {
+    var tag = el.localName;
+    var unlock = [];
+    if (el.disabled) { el.disabled = false; unlock.push('disabled'); }
+    if (el.hasAttribute('readonly')) { el.removeAttribute('readonly'); unlock.push('readonly'); }
+    if (el.hasAttribute('maxlength')) { el.dataset.woMaxlength = el.getAttribute('maxlength'); el.removeAttribute('maxlength'); unlock.push('maxlength'); }
+    try {
+      if (tag === 'select') {
+        var opts = Array.prototype.slice.call(el.options);
+        var usable = opts.filter(function (o) { return !o.disabled; });
+        var labelOf = function (o) { return (o.label || o.textContent || '').trim(); };
+        var pick = usable.filter(function (o) { return labelOf(o) === value || o.value === value; })[0]
+          || usable.filter(function (o) { return labelOf(o).toLowerCase() === value.toLowerCase() || String(o.value).toLowerCase() === value.toLowerCase(); })[0]
+          || usable.filter(function (o) { return labelOf(o).indexOf(value) !== -1 || String(o.value).indexOf(value) !== -1; })[0];
+        if (!pick) throw new Error('下拉框中没有“' + value + '”这个选项（可选：' + usable.map(labelOf).join('、').slice(0, 80) + '）');
+        el.value = pick.value;
+        if (pick.index !== undefined) el.selectedIndex = pick.index;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { tag: 'select', complete: true };
+      }
+      el.focus();
+      if (el.isContentEditable) {
+        el.textContent = value;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
+        return { tag: tag, complete: true };
+      }
+      var proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      var norm = function (s) { return String(s).replace(/\r\n/g, '\n').trim(); };
+      var actual = el.value;
+      var complete = norm(actual) === norm(value) || actual === value;
+      if (!complete) {
+        if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        actual = el.value;
+        complete = norm(actual) === norm(value) || actual === value;
+      }
+      return { tag: tag, complete: complete };
+    } finally {
+      if (unlock.indexOf('disabled') !== -1) el.disabled = true;
+      if (unlock.indexOf('readonly') !== -1) el.setAttribute('readonly', '');
+      if (unlock.indexOf('maxlength') !== -1 && el.dataset.woMaxlength !== undefined) { el.setAttribute('maxlength', el.dataset.woMaxlength); delete el.dataset.woMaxlength; }
+    }
+  }
+  function nativeFlash(vp, el) {
+    try {
+      var win = nativeWin(vp);
+      var r = el.getBoundingClientRect();
+      var ir = vp.el.frame.getBoundingClientRect(), lr = vp.el.flashLayer.getBoundingClientRect();
+      var scale = ir.width / ((win && win.innerWidth) || 1);
+      var box = document.createElement('div');
+      box.className = 'flash-box';
+      box.style.left = (ir.left - lr.left + r.left * scale) + 'px';
+      box.style.top = (ir.top - lr.top + r.top * scale) + 'px';
+      box.style.width = Math.max(8, r.width * scale) + 'px';
+      box.style.height = Math.max(8, r.height * scale) + 'px';
+      vp.el.flashLayer.appendChild(box);
+      setTimeout(function () { box.remove(); }, 1750);
+    } catch (e) {}
+  }
+  function nativeFill(vp, field) {
+    var value = String(field.value === undefined || field.value === null ? '' : field.value);
+    var name = String(field.name || '').trim() || '输入框';
+    var el = nativeLocate(vp, field);
+    if (!el) throw new Error('当前页面没有可写入的输入框，请确认网页已加载完成');
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    var res = nativeSetValue(el, value);
+    nativeFlash(vp, el);
+    return { name: name, tag: res.tag, complete: res.complete !== false };
+  }
+  async function nativeImport(vp) {
+    var items = vpFieldItems(vp);
+    if (!items.length) { setVpMsg(vp, 'error', '请先填写至少一个字段的内容'); return { vp: vp, ok: false, error: '没有可导入的内容' }; }
+    var completed = [], failed = [], partial = [];
+    items.forEach(function (item) {
+      try {
+        var res = nativeFill(vp, item);
+        completed.push(item.name);
+        if (res.complete === false) partial.push(item.name);
+      } catch (e) { failed.push({ name: item.name, error: e.message }); }
+    });
+    if (!failed.length && !completed.length) {
+      setVpMsg(vp, 'warn', '未找到可写入的输入框，请重新点「① 选取输入框」选取字段');
+      return { vp: vp, ok: false, error: '未找到可写入的输入框' };
+    }
+    var msg;
+    if (failed.length) msg = '已导入 ' + completed.length + ' 项' + (completed.length ? '：' + completed.join('、') : '') + '；' + failed.length + ' 项失败：' + failed.map(function (f) { return f.name + '（' + f.error + '）'; }).join('；');
+    else msg = '已导入 ' + completed.length + ' 项：' + completed.join('、') + (partial.length ? '（' + partial.join('、') + ' 网页只接受了部分内容）' : '');
+    setVpMsg(vp, failed.length ? 'error' : (partial.length ? 'warn' : 'ok'), msg);
+    return { vp: vp, ok: !failed.length, partial: partial.length > 0, error: failed.length ? failed.map(function (f) { return f.name + '：' + f.error; }).join('；') : '' };
+  }
+
+  // ---- 同步选取：按选择器在目标视口里查找同一元素 ----
+  async function inspectTarget(tv, selector, kind) {
+    if (tv.mode === 'native') {
+      var doc = nativeDoc(tv);
+      var el = querySelectorDeep(doc, selector);
+      if (!el) throw new Error('页面中没有找到同一个元素');
+      if (kind === 'button') {
+        var label = String(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || el.localName).trim().replace(/\s+/g, ' ').slice(0, 24);
+        return { selector: selector, label: label };
+      }
+      return { selector: selector, element: nativeFieldMeta(el) };
+    }
+    return api('/api/inspect', { id: tv.id, selector: selector, kind: kind });
+  }
+
+  // ---- 确认：点击按钮并校验页面是否响应 ----
+  function snapshotNative(doc, win) {
+    try {
+      return { url: String((win && win.__WO__ && win.__WO__.base) || (win && win.location && win.location.href) || ''), title: (doc && doc.title) || '', text: ((doc && doc.body && doc.body.innerText) || '').slice(0, 4000) };
+    } catch (e) { return { url: '', title: '', text: '' }; }
+  }
+  function nativeResolveButton(vp, selector) {
+    var doc = nativeDoc(vp);
+    if (!doc) return null;
+    var cands = [];
+    var add = function (s) { s = String(s || '').trim(); if (s && cands.indexOf(s) === -1) cands.push(s); };
+    if (selector) add(selector);
+    var last = String(selector || '').split(/\s*>>>\s*/).pop();
+    if (last) { add(last); add(last.replace(/:nth-of-type\(\d+\)/g, '')); }
+    for (var i = 0; i < cands.length; i++) {
+      var el = querySelectorDeep(doc, cands[i]);
+      if (el) return el;
+    }
+    var words = ['确认', '确定', '提交', '保存', '登录', '下一步', '完成', 'confirm', 'submit', 'ok', 'save', 'login', 'next'];
+    var all = doc.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a[href]');
+    for (var w = 0; w < words.length; w++) {
+      var kw = words[w].toLowerCase();
+      for (var j = 0; j < all.length; j++) {
+        var e2 = all[j];
+        if (!isVisibleJS(e2)) continue;
+        var text = String(e2.innerText || e2.value || e2.getAttribute('aria-label') || e2.getAttribute('title') || '').toLowerCase();
+        if (text.indexOf(kw) !== -1) return e2;
+      }
+    }
+    for (var k = 0; k < all.length; k++) if (isVisibleJS(all[k])) return all[k];
+    return null;
+  }
+  async function nativeConfirm(vp) {
+    var doc = nativeDoc(vp), win = nativeWin(vp);
+    if (!doc || !doc.documentElement) throw new Error('页面尚未加载完成');
+    var before = snapshotNative(doc, win);
+    var el = nativeResolveButton(vp, vp.confirmBtn ? vp.confirmBtn.selector : '');
+    if (!el) throw new Error('页面中找不到确认按钮，请重新选取');
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    var navHappened = false;
+    var onLoad = function () { navHappened = true; };
+    try { vp.el.frame.addEventListener('load', onLoad, { once: true }); } catch (e) {}
+    try { el.click(); } catch (e) { throw new Error('点击失败：' + e.message); }
+    var start = Date.now();
+    while (Date.now() - start < 1400) {
+      await sleep(120);
+      if (navHappened) break;
+      var after = snapshotNative(nativeDoc(vp) || doc, nativeWin(vp) || win);
+      if (after.url !== before.url || after.title !== before.title || after.text !== before.text) break;
+    }
+    if (navHappened) await sleep(450);
+    try { vp.el.frame.removeEventListener('load', onLoad); } catch (e) {}
+    var doc2 = nativeDoc(vp) || doc, win2 = nativeWin(vp) || win;
+    var after2 = snapshotNative(doc2, win2);
+    var changed = navHappened || before.url !== after2.url || before.title !== after2.title || before.text !== after2.text;
+    syncNativeInfo(vp);
+    return { clicked: true, changed: changed, popup: false, url: after2.url, title: after2.title };
+  }
+
+  // ---- 原生模式单步操作 ----
+  function nativeNavigate(vp, url) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (done) return; done = true; resolve(); };
+      vp._navResolve = finish;
+      setTimeout(finish, 8000);
+      try { vp.el.frame.src = proxySrc(vp.proxyKey, url); } catch (e) { finish(); }
+    });
+  }
+  async function nativeRunAction(vp, action) {
+    var doc = nativeDoc(vp);
+    if (!doc || !doc.documentElement) throw new Error('页面尚未加载完成');
+    var type = action.type;
+    if (type === 'wait') { await sleep(Math.min(Number(action.ms) || 500, 10000)); return; }
+    if (type === 'navigate') { await nativeNavigate(vp, action.url); return; }
+    var sel = String(action.selector || '').trim();
+    if (type === 'click') {
+      var el = querySelectorDeep(doc, sel);
+      if (!el) throw new Error('页面中找不到要点击的元素');
+      el.click();
+      return;
+    }
+    if (type === 'fill' || type === 'select') {
+      nativeFill(vp, { selector: sel, value: action.value === undefined || action.value === null ? '' : action.value, name: action.name || sel });
+      return;
+    }
+    if (type === 'press') {
+      var el2 = querySelectorDeep(doc, sel);
+      if (!el2) throw new Error('页面中找不到要按键的元素');
+      try { el2.focus(); } catch (e) {}
+      var key = String(action.key || 'Enter');
+      try { el2.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true })); el2.dispatchEvent(new KeyboardEvent('keyup', { key: key, bubbles: true })); } catch (e) {}
+      if (key === 'Enter' && el2.form) { try { if (el2.form.requestSubmit) el2.form.requestSubmit(); else el2.form.submit(); } catch (e) {} }
+      return;
+    }
+    throw new Error('原生模式暂不支持该操作类型：' + type);
+  }
+
+  // ---- 打开：原生模式优先，代理失败时自动回退到兼容模式（Playwright 实时流） ----
+  function nativeOpen(vp, url) {
+    var key = newProxyKey(vp);
+    vp.mode = 'native';
+    vp.proxyKey = key;
+    vp.nativeUrl = url;
+    vp.nativeReady = false;
+    vp._firstLoad = true;
+    vp.id = 'native:' + key;
+    vp.el.stage.classList.add('native');
+    vp.el.preview.classList.add('native');
+    vp.el.frame.classList.remove('hidden');
+    vp.el.frame.classList.remove('has-frame');
+    vp.el.empty.classList.remove('hidden');
+    vp.el.img.classList.remove('has-img');
+    if (vp.el.native) vp.el.native.classList.add('hidden');
+    renderFields(vp);
+    updateConn(); renderSummary(); updateButtons();
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (r) { if (done) return; done = true; clearTimeout(timer); if (vp._nativeLoadCb === finish) vp._nativeLoadCb = null; resolve(r); };
+      var timer = setTimeout(function () { finish({ ok: true, slow: true }); }, 15000);
+      vp._nativeLoadCb = finish;
+      try { vp.el.frame.src = proxySrc(key, url); } catch (e) { finish({ ok: false, error: e.message }); }
+    });
+  }
+  async function streamOpen(vp, url) {
+    var data = await api('/api/open', { url: url });
+    vp.mode = 'stream';
+    vp.id = data.id;
+    vp.nativeUrl = '';
+    vp.el.urlInput.value = data.url || url;
+    renderFields(vp);
+    resetStream(vp, null);
+    applyData(vp, data);
+    updateActiveSelect(); renderBatchFields(); updateButtons();
+    return data;
+  }
+  async function openVpInternal(vp, url) {
+    var oldId = vp.id;
+    cleanupVpConnection(vp);
+    resetVpState(vp);
+    if (oldId && oldId.indexOf('native:') !== 0) { /* cleanup 已关闭旧会话 */ }
+    if (state.forceStream) {
+      try {
+        await streamOpen(vp, url);
+        setVpMsg(vp, 'ok', '已连接：' + (vp.title || url) + '，可开始选取输入框');
+        return { ok: true };
+      } catch (e) { setVpMsg(vp, 'error', '打开失败：' + e.message); return { ok: false, error: e.message }; }
+    }
+    var res = await nativeOpen(vp, url);
+    if (res.ok) {
+      setVpMsg(vp, 'ok', '已打开：' + (vp.title || url) + '（原生模式：可直接操作网页）');
+      return { ok: true };
+    }
+    setVpMsg(vp, 'warn', '原生模式打开失败（' + res.error + '），已自动切换兼容模式…');
+    cleanupVpConnection(vp);
+    try {
+      await streamOpen(vp, url);
+      setVpMsg(vp, 'ok', '已用兼容模式打开：' + (vp.title || url));
+      return { ok: true };
+    } catch (e) {
+      setVpMsg(vp, 'error', '打开失败：' + e.message);
+      return { ok: false, error: e.message };
+    }
+  }
+
   // ---------- 同步操作（滚动 / 选取输入框 / 选取确认按钮） ----------
   // 限制：各视口输入的内容（用户名、密码等）绝不参与同步，始终由用户在每个视口分别填写。
   function connectedTargets(except) {
@@ -933,7 +1596,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (!targets.length) return { ok: 0, failed: [] };
     var results = await Promise.all(targets.map(async function (tv) {
       try {
-        var res = await api('/api/inspect', { id: tv.id, selector: info.selector, kind: 'button' });
+        var res = await inspectTarget(tv, info.selector, 'button');
         tv.confirmBtn = { selector: res.selector || info.selector, label: res.label || info.label || '' };
         renderPicked(tv);
         setVpMsg(tv, 'ok', '已同步选取确认按钮：' + (tv.confirmBtn.label || tv.confirmBtn.selector));
@@ -951,7 +1614,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (!targets.length) return { ok: 0, failed: [] };
     var results = await Promise.all(targets.map(async function (tv) {
       try {
-        var res = await api('/api/inspect', { id: tv.id, selector: info.selector, kind: 'input' });
+        var res = await inspectTarget(tv, info.selector, 'input');
         var f = upsertField(tv, info.name, res.selector || info.selector, res.element || info.element || {});
         renderFields(tv);
         setVpMsg(tv, 'ok', '已同步字段「' + f.name + '」（内容请在本视口单独填写）');
@@ -1000,10 +1663,11 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       vid: vid, id: null, title: '', pageUrl: '', fields: [], confirmBtn: null, picking: null, hoverAt: 0, moveAt: 0,
       syncFrom: null, scrollPending: 0, scrollBusy: false, scrollTimer: null,
       stream: false, framePending: null, frameBusy: false, ctx: null, pendingMove: null, moveTimer: null,
+      mode: null, proxyKey: null, nativeUrl: '', nativeReady: false, _nativeLoadCb: null, _navResolve: null, _syncScroll: false, _lastTop: 0,
       el: {
-        card: card, badge: q('.vp-badge'), live: q('.vp-live'), title: q('.vp-title'), closeBtn: q('.vp-close'),
+        card: card, badge: q('.vp-badge'), native: q('.vp-native'), live: q('.vp-live'), title: q('.vp-title'), closeBtn: q('.vp-close'),
         urlInput: q('.vp-url'), openBtn: q('.vp-open'), refreshBtn: q('.vp-refresh'),
-        preview: q('.vp-preview'), img: q('.vp-img'), flashLayer: q('.flash-layer'),
+        preview: q('.vp-preview'), stage: q('.stage'), img: q('.vp-img'), frame: q('.vp-frame'), flashLayer: q('.flash-layer'),
         pickHint: q('.pick-hint'), pickHintText: q('.pick-hint-text'), empty: q('.empty'),
         pickInputBtn: q('.vp-pick-input'), pickInputText: q('.pick-input-text'),
         fields: q('.vp-fields'), importBtn: q('.vp-import'),
@@ -1012,6 +1676,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       }
     };
     vp.ctx = vp.el.img && vp.el.img.getContext ? vp.el.img.getContext('2d') : null;
+    bindNativeFrame(vp);
     vp.el.badge.textContent = '视口 ' + vid;
     vp.el.urlInput.value = url || 'https://example.com';
     state.viewports.push(vp);
@@ -1035,19 +1700,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     $('openAllBtn').insertAdjacentHTML('afterbegin', '<span class="spin"></span>');
     setStatus('正在让 ' + state.viewports.length + ' 个视口同时打开该网页…', 'info');
     var results = await Promise.all(state.viewports.map(async function (vp) {
-      var oldId = vp.id;
       try {
-        var data = await api('/api/open', { url: url });
-        if (oldId) api('/api/close', { id: oldId }).catch(function () {});
-        vp.id = data.id;
-        vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
-        vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
-        vp.el.urlInput.value = data.url || url;
-        resetStream(vp, oldId);
-        renderFields(vp); renderPicked(vp); applyPickingUI(vp);
-        applyData(vp, data);
-        setVpMsg(vp, 'ok', '已打开：' + (data.title || url));
-        return { vp: vp, ok: true };
+        var r = await openVpInternal(vp, url);
+        return { vp: vp, ok: r.ok, error: r.error };
       } catch (e) {
         setVpMsg(vp, 'error', '打开失败：' + e.message);
         return { vp: vp, ok: false, error: e.message };
@@ -1076,18 +1731,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setBusy(true);
     vp.el.openBtn.textContent = '打开中…';
     setVpMsg(vp, 'info', '正在打开网页…');
-    var oldId = vp.id;
     try {
-      var data = await api('/api/open', { url: url });
-      if (oldId) api('/api/close', { id: oldId }).catch(function () {});
-      vp.id = data.id;
-      vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
-      vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
-      vp.el.urlInput.value = data.url || url;
-      resetStream(vp, oldId);
-      renderFields(vp); renderPicked(vp); applyPickingUI(vp);
-      applyData(vp, data);
-      setVpMsg(vp, 'ok', '已连接：' + (data.title || url) + '，可开始选取输入框');
+      await openVpInternal(vp, url);
       updateActiveSelect();
       renderBatchFields();
     } catch (e) {
@@ -1100,6 +1745,19 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
 
   async function refreshVp(vp) {
     if (state.busy || !vp.id) return;
+    if (vp.mode === 'native') {
+      var win = nativeWin(vp);
+      var target = (win && win.__WO__ && win.__WO__.base) || vp.nativeUrl;
+      if (!target) { setVpMsg(vp, 'error', '没有可刷新的网址'); return; }
+      setVpMsg(vp, 'info', '正在刷新页面…');
+      try {
+        vp.nativeReady = false;
+        vp.el.frame.classList.remove('has-frame');
+        vp.el.frame.src = proxySrc(vp.proxyKey, target);
+        setVpMsg(vp, 'ok', '已刷新页面');
+      } catch (e) { setVpMsg(vp, 'error', '刷新失败：' + e.message); }
+      return;
+    }
     setBusy(true);
     try {
       applyData(vp, await api('/api/read', { id: vp.id }));
@@ -1110,7 +1768,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
 
   function closeVp(vp) {
     if (state.busy || state.viewports.length <= 1) return;
-    if (vp.id) { unsubId(vp.id); api('/api/close', { id: vp.id }).catch(function () {}); }
+    cleanupVpConnection(vp);
     vp.stream = false; vp.framePending = null;
     clearTimeout(vp.scrollTimer); vp.scrollPending = 0;
     vp.el.card.remove();
@@ -1203,6 +1861,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
 
   // ---------- 导入（单视口 / 全部）：每个视口一次导入它自己的所有已填字段 ----------
   async function importViewport(vp) {
+    if (vp.mode === 'native') return nativeImport(vp);
     var items = vpFieldItems(vp);
     if (!items.length) { setVpMsg(vp, 'error', '请先填写至少一个字段的内容'); return { vp: vp, ok: false, error: '没有可导入的内容' }; }
     try {
@@ -1285,9 +1944,14 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setStatus('正在点击确认按钮并校验 ' + targets.length + ' 个视口…', 'info');
     var results = await Promise.all(targets.map(async function (vp) {
       try {
-        var data = await api('/api/confirm', { id: vp.id, selector: vp.confirmBtn.selector });
-        applyData(vp, data);
-        var c = data.confirm || {};
+        var c;
+        if (vp.mode === 'native') {
+          c = await nativeConfirm(vp);
+        } else {
+          var data = await api('/api/confirm', { id: vp.id, selector: vp.confirmBtn.selector });
+          applyData(vp, data);
+          c = data.confirm || {};
+        }
         var msg = c.changed
           ? ('已确认：页面已响应' + (c.popup ? '（打开了新页面）' : '') + (c.title ? '，当前页面「' + c.title + '」' : ''))
           : '已点击确认按钮，页面暂无变化（请查看画面）';
@@ -1519,12 +2183,16 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (stream.ready) {
       var pt = imgPoint(vp, e);
       targets.forEach(function (v) {
+        if (v.mode === 'native') { nativeScrollBy(v, dy); return; }
         wsSend({ t: 'mouse', id: v.id, type: 'wheel', x: pt.x, y: pt.y, deltaX: dx, deltaY: dy });
         touchVp(v);
       });
       return;
     }
-    targets.forEach(function (v) { queueScroll(v, dy); });
+    targets.forEach(function (v) {
+      if (v.mode === 'native') nativeScrollBy(v, dy);
+      else queueScroll(v, dy);
+    });
   }, { passive: false });
 
   $('vpGrid').addEventListener('mousemove', function (e) {
@@ -1646,7 +2314,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   var SPECIAL_KEYS = ['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
   function sendKeyAction(action) {
     var vp = activeVp();
-    if (!vp || !vp.id) return Promise.resolve();
+    if (!vp || !vp.id || vp.mode === 'native') return Promise.resolve();
     return api('/api/action', { id: vp.id, action: action }).then(function (d) { applyData(vp, d); }).catch(function (err) { setVpMsg(vp, 'error', '输入失败：' + err.message); });
   }
   function keyModifiers(e) {
@@ -1654,7 +2322,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   }
   function streamKeyTarget() {
     var vp = activeVp();
-    return (stream.ready && vp && vp.id) ? vp : null;
+    return (stream.ready && vp && vp.id && vp.mode !== 'native') ? vp : null;
   }
   function sendText(text) {
     var sv = streamKeyTarget();
@@ -1769,6 +2437,18 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (!items.length) { setStatus('请至少填写一项字段内容', 'error'); return; }
     setBusy(true);
     setStatus('正在向视口 ' + vp.vid + ' 批量导入…', 'info');
+    if (vp.mode === 'native') {
+      var okN = 0, failN = [];
+      try {
+        items.forEach(function (f) {
+          try { nativeFill(vp, { selector: f.selector, value: f.value, name: f.name || f.selector }); okN++; }
+          catch (e) { failN.push(f); setRowState(f.row, 'error', e.message); }
+        });
+        if (!failN.length) setStatus('视口 ' + vp.vid + ' 已导入 ' + okN + ' 项：' + items.map(function (f) { return f.name || f.selector; }).join('、'), 'ok');
+        else setStatus('视口 ' + vp.vid + ' 已导入 ' + okN + ' 项，' + failN.length + ' 项失败：' + failN.map(function (f) { return (f.name || f.selector) + '（' + (f.row.querySelector('.rowMsg').textContent || '失败') + '）'; }).join('；'), 'error');
+      } finally { setBusy(false); }
+      return;
+    }
     try {
       var data = await api('/api/fill-many', { id: vp.id, fields: items.map(function (f) { return { name: f.name, selector: f.selector, value: f.value }; }) });
       applyData(vp, data);
@@ -1804,6 +2484,15 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     }
     setBusy(true);
     setStatus('正在操作视口 ' + vp.vid + '…', 'info');
+    if (vp.mode === 'native') {
+      try {
+        await nativeRunAction(vp, { type: type, selector: selector, value: value, key: value });
+        syncNativeInfo(vp);
+        setStatus('视口 ' + vp.vid + ' 操作完成', 'ok');
+      } catch (e) { setStatus('操作失败：' + e.message, 'error'); }
+      finally { setBusy(false); }
+      return;
+    }
     try {
       applyData(vp, await api('/api/action', { id: vp.id, action: { type: type, selector: selector, value: value, key: value } }));
       setStatus('视口 ' + vp.vid + ' 操作完成', 'ok');
@@ -1822,6 +2511,15 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     catch (e) { setStatus('脚本 JSON 无效：' + e.message, 'error'); return; }
     setBusy(true);
     setStatus('正在视口 ' + vp.vid + ' 运行脚本…', 'info');
+    if (vp.mode === 'native') {
+      try {
+        for (var ai = 0; ai < actions.length; ai++) await nativeRunAction(vp, actions[ai]);
+        syncNativeInfo(vp);
+        setStatus('脚本执行完成（' + actions.length + ' 步）', 'ok');
+      } catch (e) { setStatus('脚本执行失败：' + e.message, 'error'); }
+      finally { setBusy(false); }
+      return;
+    }
     try {
       var data = await api('/api/script', { id: vp.id, actions: actions });
       applyData(vp, data);
@@ -1860,13 +2558,13 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   // ---------- 实时通道断线兜底：仅在未连接推流时用批量截图轮询 ----------
   setInterval(async function () {
     if (document.hidden || state.polling || stream.ready) return;
-    var ids = state.viewports.filter(function (v) { return !!v.id; }).map(function (v) { return v.id; });
+    var ids = state.viewports.filter(function (v) { return !!v.id && v.mode !== 'native'; }).map(function (v) { return v.id; });
     if (!ids.length) return;
     state.polling = true;
     try {
       var d = await api('/api/shots', { ids: ids });
       state.viewports.forEach(function (vp) {
-        if (vp.id && d.shots && d.shots[vp.id]) setShot(vp, d.shots[vp.id]);
+        if (vp.id && vp.mode !== 'native' && d.shots && d.shots[vp.id]) setShot(vp, d.shots[vp.id]);
       });
     } catch (e) {}
     finally { state.polling = false; }
@@ -1876,9 +2574,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   document.addEventListener('visibilitychange', function () {
     if (!stream.ready) return;
     if (document.hidden) {
-      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'unsub', id: vp.id }); });
+      state.viewports.forEach(function (vp) { if (vp.id && vp.mode !== 'native') wsSend({ t: 'unsub', id: vp.id }); });
     } else {
-      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'sub', id: vp.id }); });
+      state.viewports.forEach(function (vp) { if (vp.id && vp.mode !== 'native') wsSend({ t: 'sub', id: vp.id }); });
     }
   });
 

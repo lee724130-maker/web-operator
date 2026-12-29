@@ -1,4 +1,6 @@
 const http = require('node:http');
+const https = require('node:https');
+const zlib = require('node:zlib');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -942,15 +944,245 @@ async function handleWsMessage(ws, msg) {
   if (msg.t === 'key') return handleKey(ws, msg);
 }
 
+// ---------- 原生模式：同源反向代理（iframe 直接渲染真实网页 DOM） ----------
+let INJECT_JS = '';
+try { INJECT_JS = fs.readFileSync(path.join(ROOT, 'proxy-inject.js'), 'utf8'); } catch {}
+const proxyJars = new Map(); // vpKey -> Map(id -> { name, value, path, expires, httpOnly, secure })
+const PROXY_DROP = new Set([
+  'content-security-policy', 'content-security-policy-report-only', 'x-frame-options',
+  'cross-origin-opener-policy', 'cross-origin-embedder-policy', 'cross-origin-resource-policy',
+  'strict-transport-security', 'permissions-policy', 'set-cookie', 'connection', 'keep-alive',
+  'transfer-encoding', 'location', 'refresh', 'proxy-authenticate', 'proxy-authorization', 'upgrade', 'te'
+]);
+function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function proxyUrlFor(key, target) { return '/proxy?vp=' + encodeURIComponent(key) + '&u=' + encodeURIComponent(target); }
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size > 20_000_000) { reject(new Error('请求内容过大')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+function storeCookie(key, raw, targetUrl) {
+  const parts = String(raw || '').split(';');
+  const first = parts.shift() || '';
+  const eq = first.indexOf('=');
+  if (eq <= 0) return;
+  const name = first.slice(0, eq).trim();
+  const value = first.slice(eq + 1).trim();
+  let cpath = '/', expires = null, httpOnly = false, secure = false;
+  for (const p of parts) {
+    const seg = p.trim(); if (!seg) continue;
+    const i = seg.indexOf('=');
+    const lk = (i === -1 ? seg : seg.slice(0, i)).trim().toLowerCase();
+    const v = i === -1 ? '' : seg.slice(i + 1).trim();
+    if (lk === 'path' && v) cpath = v;
+    else if (lk === 'max-age') { const n = Number(v); if (Number.isFinite(n)) expires = Date.now() + n * 1000; }
+    else if (lk === 'expires') { const t = Date.parse(v); if (!Number.isNaN(t)) expires = t; }
+    else if (lk === 'httponly') httpOnly = true;
+    else if (lk === 'secure') secure = true;
+  }
+  let jar = proxyJars.get(key);
+  if (!jar) { jar = new Map(); proxyJars.set(key, jar); }
+  const id = name + '|' + cpath;
+  if (expires !== null && expires <= Date.now()) jar.delete(id);
+  else jar.set(id, { name, value, path: cpath, expires, httpOnly, secure });
+}
+function cookieHeader(key, targetUrl) {
+  const jar = proxyJars.get(key);
+  if (!jar || !jar.size) return '';
+  const p = targetUrl.pathname || '/';
+  const now = Date.now();
+  const out = [];
+  for (const c of jar.values()) {
+    if (c.expires && c.expires <= now) continue;
+    if (c.path && c.path !== '/' && !p.startsWith(c.path)) continue;
+    if (c.secure && targetUrl.protocol !== 'https:') continue;
+    out.push(c.name + '=' + c.value);
+  }
+  return out.join('; ');
+}
+function decodeBody(buf, enc) {
+  if (enc === 'gzip' || enc === 'x-gzip') return zlib.gunzipSync(buf);
+  if (enc === 'deflate') return zlib.inflateSync(buf);
+  if (enc === 'br') return zlib.brotliDecompressSync(buf);
+  return buf;
+}
+// 模块脚本里的相对 import 改写为代理地址（保证 ES Module 也能同源加载）
+function rewriteModuleImports(js, baseUrl, key) {
+  return js.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"'\r\n]+)\2/g, (m, pre, q, spec) => {
+    if (!/^(\.{0,2}\/|https?:\/\/)/i.test(spec)) return m;
+    try {
+      const abs = new URL(spec, baseUrl).href;
+      if (!/^https?:/i.test(abs)) return m;
+      return pre + q + proxyUrlFor(key, abs) + q;
+    } catch { return m; }
+  });
+}
+function rewriteHtml(html, targetUrl, key) {
+  const baseHref = targetUrl.href;
+  html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
+  html = html.replace(/<base\b[^>]*>/gi, '');
+  const rewriteAttr = (tag, attrRe) => tag.replace(attrRe, (m, pre, q, dq, sq, bare) => {
+    const raw = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
+    try {
+      const abs = new URL(raw, targetUrl).href;
+      if (!/^https?:/i.test(abs)) return m;
+      return pre + '"' + proxyUrlFor(key, abs) + '"';
+    } catch { return m; }
+  });
+  html = html.replace(/<iframe\b[^>]*>/gi, tag => {
+    if (!/\ssrc\s*=/i.test(tag)) return tag;
+    return rewriteAttr(tag, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  });
+  html = html.replace(/<script\b[^>]*>/gi, tag => {
+    if (!/\btype\s*=\s*["']?module["']?/i.test(tag) || !/\ssrc\s*=/i.test(tag)) return tag;
+    return rewriteAttr(tag, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  });
+  html = html.replace(/<link\b[^>]*>/gi, tag => {
+    if (!/rel\s*=\s*["']?modulepreload["']?/i.test(tag) || !/\shref\s*=/i.test(tag)) return tag;
+    return rewriteAttr(tag, /(\shref\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  });
+  const cfg = JSON.stringify({ vp: key, base: baseHref }).replace(/</g, '\\u003c');
+  const inject = '<base href="' + escHtml(baseHref) + '"><script>window.__WO_CFG__=' + cfg + ';' + INJECT_JS.replace(/<\/script/gi, '<\\/script') + '</script>';
+  const head = html.match(/<head\b[^>]*>/i);
+  if (head) return html.replace(head[0], head[0] + inject);
+  const htmlTag = html.match(/<html\b[^>]*>/i);
+  if (htmlTag) return html.replace(htmlTag[0], htmlTag[0] + '<head>' + inject + '</head>');
+  return inject + html;
+}
+function proxyErrorPage(res, status, message) {
+  const html = '<!doctype html><html data-wo-error="' + escHtml(message) + '"><head><meta charset="utf-8"><title>网页无法打开</title>' +
+    '<style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:48px 40px;color:#334155;background:#f8fafc}h2{margin:0 0 10px;font-size:18px;color:#0f172a}p{margin:0;font-size:13px;line-height:1.7;color:#64748b;word-break:break-word}</style>' +
+    '</head><body><h2>网页无法打开</h2><p>' + escHtml(message) + '</p></body></html>';
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(html);
+}
+async function handleProxy(req, res, urlObj) {
+  const key = String(urlObj.searchParams.get('vp') || 'default');
+  const rawTarget = urlObj.searchParams.get('u');
+  if (!rawTarget) return proxyErrorPage(res, 400, '缺少要访问的网址');
+  let targetUrl;
+  try { targetUrl = new URL(rawTarget); } catch { return proxyErrorPage(res, 400, '网址格式无效'); }
+  if (!/^https?:$/i.test(targetUrl.protocol)) return proxyErrorPage(res, 400, '只支持 http 和 https 网页');
+  if (targetUrl.username || targetUrl.password) return proxyErrorPage(res, 400, '网址中不能包含登录凭据');
+
+  let bodyBuf = Buffer.alloc(0);
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    try { bodyBuf = await readRawBody(req); } catch (e) { return proxyErrorPage(res, 413, cleanError(e)); }
+  }
+  const headers = {};
+  const forward = ['accept', 'accept-language', 'content-type', 'x-requested-with', 'range', 'if-none-match', 'if-modified-since', 'authorization'];
+  for (const h of forward) if (req.headers[h]) headers[h] = req.headers[h];
+  headers['accept-encoding'] = 'identity';
+  headers['host'] = targetUrl.host;
+  headers['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+  headers['origin'] = targetUrl.origin;
+  headers['referer'] = targetUrl.href;
+  if (bodyBuf.length) headers['content-length'] = String(bodyBuf.length);
+  const cookie = cookieHeader(key, targetUrl);
+  if (cookie) headers['cookie'] = cookie;
+
+  const lib = targetUrl.protocol === 'https:' ? https : http;
+  const proxyReq = lib.request({
+    protocol: targetUrl.protocol,
+    hostname: targetUrl.hostname,
+    port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+    path: targetUrl.pathname + targetUrl.search,
+    method: req.method,
+    headers,
+    timeout: 30000
+  }, proxyRes => {
+    try {
+      const status = proxyRes.statusCode || 200;
+      const setCookies = proxyRes.headers['set-cookie'] || [];
+      for (const sc of setCookies) storeCookie(key, sc, targetUrl);
+      const loc = proxyRes.headers['location'];
+      if (status >= 300 && status < 400 && loc) {
+        let absLoc = loc;
+        try { absLoc = new URL(loc, targetUrl).href; } catch {}
+        const out = {};
+        for (const [k, v] of Object.entries(proxyRes.headers)) {
+          const lk = k.toLowerCase();
+          if (PROXY_DROP.has(lk) || lk === 'content-length') continue;
+          out[k] = v;
+        }
+        if (/^https?:/i.test(absLoc)) out['location'] = proxyUrlFor(key, absLoc);
+        res.writeHead(status, out);
+        proxyRes.resume();
+        return res.end();
+      }
+      const ct = String(proxyRes.headers['content-type'] || '');
+      const enc = String(proxyRes.headers['content-encoding'] || '').toLowerCase();
+      const isHtml = /text\/html|application\/xhtml\+xml/i.test(ct);
+      const isJs = /javascript|ecmascript/i.test(ct);
+      if (isHtml || isJs) {
+        const chunks = [];
+        proxyRes.on('data', c => chunks.push(c));
+        proxyRes.on('end', () => {
+          try {
+            let buf = Buffer.concat(chunks);
+            if (enc) { try { buf = decodeBody(buf, enc); } catch {} }
+            let text = buf.toString('utf8');
+            if (isHtml) text = rewriteHtml(text, targetUrl, key);
+            else text = rewriteModuleImports(text, targetUrl.href, key);
+            const outBuf = Buffer.from(text, 'utf8');
+            const out = {};
+            for (const [k, v] of Object.entries(proxyRes.headers)) {
+              const lk = k.toLowerCase();
+              if (PROXY_DROP.has(lk) || lk === 'content-encoding' || lk === 'content-length' || lk === 'content-type') continue;
+              out[k] = v;
+            }
+            out['content-type'] = isHtml ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8';
+            out['content-length'] = String(outBuf.length);
+            out['cache-control'] = 'no-store';
+            res.writeHead(status, out);
+            res.end(outBuf);
+          } catch (e) { proxyErrorPage(res, 502, '页面处理失败：' + cleanError(e)); }
+        });
+        proxyRes.on('error', () => { try { res.end(); } catch {} });
+        return;
+      }
+      const out = {};
+      for (const [k, v] of Object.entries(proxyRes.headers)) {
+        if (PROXY_DROP.has(k.toLowerCase())) continue;
+        out[k] = v;
+      }
+      res.writeHead(status, out);
+      proxyRes.pipe(res);
+    } catch (e) { try { proxyErrorPage(res, 502, cleanError(e)); } catch {} }
+  });
+  proxyReq.on('timeout', () => { proxyReq.destroy(new Error('连接目标网站超时')); });
+  proxyReq.on('error', err => {
+    if (!res.headersSent) proxyErrorPage(res, 502, '无法打开该网页：' + cleanError(err));
+    else { try { res.end(); } catch {} }
+  });
+  res.on('close', () => { if (!res.writableEnded) { try { proxyReq.destroy(); } catch {} } });
+  if (bodyBuf.length) proxyReq.write(bodyBuf);
+  proxyReq.end();
+}
+
 async function handle(req, res) {
-  const pathname = new URL(req.url, `http://${req.headers.host}`).pathname;
+  const urlObj = new URL(req.url, `http://${req.headers.host}`);
+  const pathname = urlObj.pathname;
   if (req.method === 'GET' && pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(fs.readFileSync(path.join(ROOT, 'index.html')));
   }
+  if (pathname === '/proxy') return handleProxy(req, res, urlObj);
+  if (req.method === 'POST' && pathname === '/proxy-cookie') {
+    try {
+      const body = await readBody(req);
+      const key = String(body.vp || 'default');
+      if (body.name) storeCookie(key, String(body.name) + '=' + String(body.value == null ? '' : body.value) + '; Path=/', new URL(body.url || 'http://localhost/'));
+      return json(res, 200, { ok: true });
+    } catch (error) { return json(res, 400, { error: cleanError(error) }); }
+  }
   if (req.method !== 'POST' || !pathname.startsWith('/api/')) return json(res, 404, { error: '找不到此接口' });
   try {
     const body = await readBody(req);
+    if (pathname === '/api/proxy-close') { if (body.vp) proxyJars.delete(String(body.vp)); return json(res, 200, { ok: true }); }
     if (pathname === '/api/open') {
       await ensureBrowser();
       const context = await browser.newContext({ viewport: VIEWPORT });
