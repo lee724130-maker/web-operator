@@ -200,8 +200,11 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
   transition:border-color .2s,box-shadow .25s;
 }
 .stage{position:relative;width:100%;min-height:230px;display:flex;align-items:flex-start;justify-content:center}
-.vp-img{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease}
+.vp-img{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease;background:#eef1f6;outline:none}
 .vp-img.has-img{opacity:1}
+.vp-live{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#059669;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
+.vp-live::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;animation:livePulse 1.7s ease-out infinite}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}70%{box-shadow:0 0 0 6px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
 .empty{
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
   color:var(--faint);font-size:12.5px;pointer-events:none;text-align:center;padding:0 16px;
@@ -479,6 +482,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   <article class="vp-card">
     <header class="vp-head">
       <span class="vp-badge"></span>
+      <span class="vp-live hidden" title="实时画面通道已连接（即时刷新）">实时</span>
       <span class="pill vp-title">等待连接</span>
       <button type="button" class="vp-close btn tiny ghost" data-act="close" title="关闭此视口">关闭</button>
     </header>
@@ -489,7 +493,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     </div>
     <div class="vp-preview preview">
       <div class="stage">
-        <img class="vp-img" alt="网站页面实时画面" draggable="false">
+        <canvas class="vp-img" width="1440" height="900" aria-label="网站页面实时画面"></canvas>
         <div class="flash-layer"></div>
         <div class="pick-hint hidden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
@@ -535,6 +539,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   var $ = function (id) { return document.getElementById(id); };
   var IMG_W = 1440, IMG_H = 900;
   var state = { viewports: [], activeVid: null, nextVid: 1, busy: false, polling: false, sync: false, nextFid: 1, batchMode: 'seq' };
+  var stats = { frames: 0 };
 
   // ---------- 图标 ----------
   var ICONS = {
@@ -689,7 +694,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     var total = state.viewports.length;
     var on = state.viewports.filter(function (v) { return !!v.id; }).length;
     $('conn').classList.toggle('on', on > 0);
-    $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口') : '尚未打开视口';
+    $('connText').textContent = on ? ('已连接 ' + on + ' / ' + total + ' 个视口' + (stream.ready ? ' · 实时' : '')) : '尚未打开视口';
     $('vpCount').textContent = String(total);
   }
   function updateActiveSelect() {
@@ -743,14 +748,144 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (data.title !== undefined) { vp.title = data.title || ''; vp.el.title.textContent = data.title || '无标题'; }
     if (data.url !== undefined) { vp.pageUrl = data.url || ''; vp.el.title.title = vp.pageUrl; }
     if (data.text !== undefined) vp.el.readText.textContent = data.text || '(页面没有可读正文)';
-    if (data.screenshot) setShot(vp, data.screenshot);
+    // 实时通道已连接时画面由推流帧驱动，忽略接口返回的旧截图，避免回退闪动
+    if (data.screenshot && !(stream.ready && vp.stream)) setShot(vp, data.screenshot);
     updateConn();
     renderSummary();
   }
+
+  // ---------- 实时画面：WebSocket 推流 + 鼠标/键盘/滚轮转发 ----------
+  var stream = { ws: null, ready: false, retryTimer: null, decoder: null };
+  function streamUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
+  function wsSend(obj) {
+    if (!stream.ws || stream.ws.readyState !== 1) return false;
+    try { stream.ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+  }
+  function scheduleStreamRetry() {
+    if (stream.retryTimer) return;
+    stream.retryTimer = setTimeout(function () { stream.retryTimer = null; connectStream(); }, 800);
+  }
+  function connectStream() {
+    if (stream.ws && (stream.ws.readyState === 0 || stream.ws.readyState === 1)) return;
+    var sock;
+    try { sock = new WebSocket(streamUrl()); } catch (e) { scheduleStreamRetry(); return; }
+    sock.binaryType = 'arraybuffer';
+    stream.ws = sock;
+    sock.onopen = function () {
+      if (stream.ws !== sock) return;
+      stream.ready = true;
+      document.body.classList.add('stream-on');
+      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'sub', id: vp.id }); });
+      updateConn();
+    };
+    sock.onmessage = function (ev) {
+      if (typeof ev.data === 'string') onStreamText(ev.data);
+      else onStreamFrame(ev.data);
+    };
+    sock.onclose = function () {
+      if (stream.ws === sock) { stream.ws = null; stream.ready = false; }
+      document.body.classList.remove('stream-on');
+      state.viewports.forEach(function (vp) { if (vp.stream) { vp.stream = false; updateLive(vp); } });
+      updateConn();
+      scheduleStreamRetry();
+    };
+    sock.onerror = function () { try { sock.close(); } catch (e) {} };
+  }
+  function subVp(vp) { if (vp.id) wsSend({ t: 'sub', id: vp.id }); }
+  function unsubId(id) { if (id) wsSend({ t: 'unsub', id: id }); }
+  function vpById(id) {
+    for (var i = 0; i < state.viewports.length; i++) if (state.viewports[i].id === id) return state.viewports[i];
+    return null;
+  }
+  function updateLive(vp) {
+    if (!vp.el.live) return;
+    vp.el.live.classList.toggle('hidden', !vp.stream);
+  }
+  function onStreamText(raw) {
+    var msg; try { msg = JSON.parse(raw); } catch (e) { return; }
+    var vp = vpById(msg.id);
+    if (!vp) return;
+    if (msg.t === 'stream') {
+      if (msg.ok) { if (!vp.stream) { vp.stream = true; updateLive(vp); } }
+      else { vp.stream = false; updateLive(vp); }
+      return;
+    }
+    if (msg.t === 'cursor') {
+      if (!vp.picking) vp.el.img.style.cursor = msg.cursor || 'default';
+    }
+  }
+  function onStreamFrame(buf) {
+    if (!buf || buf.byteLength < 4) return;
+    var dv = new DataView(buf);
+    var hlen = dv.getUint16(0, true);
+    if (hlen <= 0 || 2 + hlen > buf.byteLength) return;
+    if (!stream.decoder) stream.decoder = new TextDecoder('utf-8');
+    var header;
+    try { header = JSON.parse(stream.decoder.decode(new Uint8Array(buf, 2, hlen))); } catch (e) { return; }
+    var vp = vpById(header.i);
+    if (!vp) return;
+    if (!vp.stream) { vp.stream = true; updateLive(vp); }
+    vp.framePending = new Uint8Array(buf, 2 + hlen);
+    pumpFrames(vp);
+  }
+  function b64ToBytes(b64) {
+    var bin = atob(b64), len = bin.length, out = new Uint8Array(len);
+    for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function markFrame(vp) {
+    if (!vp.el.img.classList.contains('has-img')) vp.el.img.classList.add('has-img');
+    if (!vp.el.empty.classList.contains('hidden')) vp.el.empty.classList.add('hidden');
+  }
+  // 解码按视口串行：解码期间到达的新帧只保留最新一帧，避免积压
+  function pumpFrames(vp) {
+    if (vp.frameBusy || !vp.framePending || !vp.ctx) return;
+    var bytes = vp.framePending; vp.framePending = null;
+    vp.frameBusy = true;
+    drawBytes(vp, bytes).then(function () { vp.frameBusy = false; pumpFrames(vp); }, function () { vp.frameBusy = false; pumpFrames(vp); });
+  }
+  function drawBytes(vp, bytes) {
+    var blob = new Blob([bytes], { type: 'image/jpeg' });
+    if (window.createImageBitmap) {
+      return createImageBitmap(blob).then(function (bmp) {
+        vp.ctx.drawImage(bmp, 0, 0, IMG_W, IMG_H);
+        if (bmp.close) bmp.close();
+        stats.frames++;
+        markFrame(vp);
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob);
+      var im = new Image();
+      im.onload = function () { vp.ctx.drawImage(im, 0, 0, IMG_W, IMG_H); URL.revokeObjectURL(url); stats.frames++; markFrame(vp); resolve(); };
+      im.onerror = function () { URL.revokeObjectURL(url); reject(new Error('画面解码失败')); };
+      im.src = url;
+    });
+  }
   function setShot(vp, b64) {
-    vp.el.img.src = 'data:image/jpeg;base64,' + b64;
-    vp.el.img.classList.add('has-img');
-    vp.el.empty.classList.add('hidden');
+    vp.framePending = b64ToBytes(b64);
+    pumpFrames(vp);
+  }
+  function resetStream(vp, oldId) {
+    unsubId(oldId);
+    vp.stream = false; updateLive(vp);
+    vp.framePending = null; vp.frameBusy = false;
+    vp.el.img.style.cursor = '';
+    if (vp.ctx) vp.ctx.clearRect(0, 0, IMG_W, IMG_H);
+    vp.el.img.classList.remove('has-img');
+    vp.el.empty.classList.remove('hidden');
+    subVp(vp);
+  }
+  // 直接操作（点击/输入/滚动）走实时通道后，延迟刷新一次页面标题与「页面文字」摘要（不带截图）
+  function touchVp(vp) {
+    if (!vp || !vp.id) return;
+    clearTimeout(vp.textTimer);
+    vp.textTimer = setTimeout(function () {
+      vp.textTimer = null;
+      var id = vp.id;
+      if (!id) return;
+      api('/api/read', { id: id, shot: false }).then(function (d) { if (vp.id === id) applyData(vp, d); }).catch(function () {});
+    }, 650);
   }
   function renderPicked(vp) {
     var c = vp.confirmBtn;
@@ -862,10 +997,11 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     $('vpGrid').appendChild(card);
     var q = function (s) { return card.querySelector(s); };
     var vp = {
-      vid: vid, id: null, title: '', pageUrl: '', fields: [], confirmBtn: null, picking: null, hoverAt: 0,
+      vid: vid, id: null, title: '', pageUrl: '', fields: [], confirmBtn: null, picking: null, hoverAt: 0, moveAt: 0,
       syncFrom: null, scrollPending: 0, scrollBusy: false, scrollTimer: null,
+      stream: false, framePending: null, frameBusy: false, ctx: null, pendingMove: null, moveTimer: null,
       el: {
-        card: card, badge: q('.vp-badge'), title: q('.vp-title'), closeBtn: q('.vp-close'),
+        card: card, badge: q('.vp-badge'), live: q('.vp-live'), title: q('.vp-title'), closeBtn: q('.vp-close'),
         urlInput: q('.vp-url'), openBtn: q('.vp-open'), refreshBtn: q('.vp-refresh'),
         preview: q('.vp-preview'), img: q('.vp-img'), flashLayer: q('.flash-layer'),
         pickHint: q('.pick-hint'), pickHintText: q('.pick-hint-text'), empty: q('.empty'),
@@ -875,6 +1011,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         msg: q('.vp-msg'), readText: q('.vp-text')
       }
     };
+    vp.ctx = vp.el.img && vp.el.img.getContext ? vp.el.img.getContext('2d') : null;
     vp.el.badge.textContent = '视口 ' + vid;
     vp.el.urlInput.value = url || 'https://example.com';
     state.viewports.push(vp);
@@ -906,8 +1043,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
         vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
         vp.el.urlInput.value = data.url || url;
-        vp.el.img.classList.remove('has-img');
-        vp.el.empty.classList.remove('hidden');
+        resetStream(vp, oldId);
         renderFields(vp); renderPicked(vp); applyPickingUI(vp);
         applyData(vp, data);
         setVpMsg(vp, 'ok', '已打开：' + (data.title || url));
@@ -948,8 +1084,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
       vp.scrollPending = 0; clearTimeout(vp.scrollTimer); vp.scrollTimer = null;
       vp.el.urlInput.value = data.url || url;
-      vp.el.img.classList.remove('has-img');
-      vp.el.empty.classList.remove('hidden');
+      resetStream(vp, oldId);
       renderFields(vp); renderPicked(vp); applyPickingUI(vp);
       applyData(vp, data);
       setVpMsg(vp, 'ok', '已连接：' + (data.title || url) + '，可开始选取输入框');
@@ -975,7 +1110,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
 
   function closeVp(vp) {
     if (state.busy || state.viewports.length <= 1) return;
-    if (vp.id) api('/api/close', { id: vp.id }).catch(function () {});
+    if (vp.id) { unsubId(vp.id); api('/api/close', { id: vp.id }).catch(function () {}); }
+    vp.stream = false; vp.framePending = null;
     clearTimeout(vp.scrollTimer); vp.scrollPending = 0;
     vp.el.card.remove();
     state.viewports = state.viewports.filter(function (v) { return v !== vp; });
@@ -1055,7 +1191,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       } catch (err) { setVpMsg(vp, 'error', '选取失败：' + err.message); }
       return;
     }
-    // 普通点击：同步点击到目标网页
+    // 普通点击：实时通道已连接时由 mousedown / mouseup 直接转发给网页（即时响应），这里不重复点击
+    if (stream.ready) return;
+    // 兜底：实时通道不可用时走 HTTP 点击
     setBusy(true);
     try {
       applyData(vp, await api('/api/action', { id: vp.id, action: { type: 'clickAt', x: x, y: y } }));
@@ -1291,6 +1429,40 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setStatus('内容已填充到各视口的内容框（尚未导入网页），可检查或手动修改后点「一键导入全部内容」', 'ok');
   }
 
+  // ---------- 实时输入转发（鼠标 / 滚轮 / 键盘） ----------
+  function imgPoint(vp, e) {
+    var rect = vp.el.img.getBoundingClientRect();
+    return {
+      x: Math.round((e.clientX - rect.left) / rect.width * IMG_W),
+      y: Math.round((e.clientY - rect.top) / rect.height * IMG_H)
+    };
+  }
+  var pressedVp = null;
+  $('vpGrid').addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    var img = e.target.closest ? e.target.closest('.vp-img') : null;
+    if (!img) return;
+    var card = img.closest('.vp-card');
+    var vp = card && vpByVid(Number(card.dataset.vid));
+    if (!vp || !vp.id) return;
+    setActive(vp);
+    if (vp.picking || state.busy || !stream.ready) return;
+    var pt = imgPoint(vp, e);
+    pressedVp = vp;
+    wsSend({ t: 'mouse', id: vp.id, type: 'down', x: pt.x, y: pt.y });
+    e.preventDefault();
+    var proxy = $('typeProxy');
+    if (proxy) proxy.focus({ preventScroll: true });
+  });
+  document.addEventListener('mouseup', function (e) {
+    if (e.button !== 0 || !pressedVp) return;
+    var vp = pressedVp; pressedVp = null;
+    if (!vp.id || !stream.ready) return;
+    var pt = imgPoint(vp, e);
+    wsSend({ t: 'mouse', id: vp.id, type: 'up', x: Math.max(0, Math.min(IMG_W - 1, pt.x)), y: Math.max(0, Math.min(IMG_H - 1, pt.y)) });
+    touchVp(vp);
+  });
+
   // ---------- 视口网格事件 ----------
   $('vpGrid').addEventListener('click', function (e) {
     var card = e.target.closest ? e.target.closest('.vp-card') : null;
@@ -1341,8 +1513,17 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     var vp = vpByVid(Number(card.dataset.vid));
     if (!vp || !vp.id) return;
     e.preventDefault();
-    var dy = e.deltaY;
+    var scale = e.deltaMode === 1 ? 32 : (e.deltaMode === 2 ? 300 : 1);
+    var dx = (e.deltaX || 0) * scale, dy = (e.deltaY || 0) * scale;
     var targets = state.sync ? state.viewports.filter(function (v) { return v.id; }) : [vp];
+    if (stream.ready) {
+      var pt = imgPoint(vp, e);
+      targets.forEach(function (v) {
+        wsSend({ t: 'mouse', id: v.id, type: 'wheel', x: pt.x, y: pt.y, deltaX: dx, deltaY: dy });
+        touchVp(v);
+      });
+      return;
+    }
     targets.forEach(function (v) { queueScroll(v, dy); });
   }, { passive: false });
 
@@ -1353,6 +1534,27 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     var vp = card && vpByVid(Number(card.dataset.vid));
     if (!vp || !vp.id || vp.picking) return;
     var now = Date.now();
+    if (stream.ready) {
+      var pt = imgPoint(vp, e);
+      var wait = 28 - (now - vp.moveAt);
+      if (wait <= 0) {
+        clearTimeout(vp.moveTimer); vp.moveTimer = null;
+        vp.moveAt = now; vp.pendingMove = null;
+        wsSend({ t: 'mouse', id: vp.id, type: 'move', x: pt.x, y: pt.y });
+      } else {
+        vp.pendingMove = pt;
+        if (!vp.moveTimer) {
+          vp.moveTimer = setTimeout(function () {
+            vp.moveTimer = null;
+            var m = vp.pendingMove; vp.pendingMove = null;
+            if (!m || !vp.id || !stream.ready) return;
+            vp.moveAt = Date.now();
+            wsSend({ t: 'mouse', id: vp.id, type: 'move', x: m.x, y: m.y });
+          }, wait);
+        }
+      }
+      return;
+    }
     if (now - vp.hoverAt < 140) return;
     vp.hoverAt = now;
     var rect = img.getBoundingClientRect();
@@ -1447,28 +1649,56 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (!vp || !vp.id) return Promise.resolve();
     return api('/api/action', { id: vp.id, action: action }).then(function (d) { applyData(vp, d); }).catch(function (err) { setVpMsg(vp, 'error', '输入失败：' + err.message); });
   }
+  function keyModifiers(e) {
+    return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  }
+  function streamKeyTarget() {
+    var vp = activeVp();
+    return (stream.ready && vp && vp.id) ? vp : null;
+  }
+  function sendText(text) {
+    var sv = streamKeyTarget();
+    if (sv) { wsSend({ t: 'key', id: sv.id, action: 'text', text: text }); touchVp(sv); return; }
+    sendKeyAction({ type: 'typeAt', value: text });
+  }
   proxy.addEventListener('input', function (e) {
     if (e.isComposing) return;
     var v = proxy.value;
     if (!v) return;
     proxy.value = '';
-    sendKeyAction({ type: 'typeAt', value: v });
+    sendText(v);
   });
   proxy.addEventListener('compositionend', function () {
     var v = proxy.value;
     if (!v) return;
     proxy.value = '';
-    sendKeyAction({ type: 'typeAt', value: v });
+    sendText(v);
   });
   proxy.addEventListener('keydown', function (e) {
     if (e.isComposing) return;
+    var sv = streamKeyTarget();
+    if (sv) {
+      if (SPECIAL_KEYS.indexOf(e.key) !== -1) {
+        e.preventDefault();
+        wsSend({ t: 'key', id: sv.id, action: 'press', key: e.key, modifiers: keyModifiers(e) });
+        touchVp(sv);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey || e.altKey) && e.key && e.key.length === 1) {
+        e.preventDefault();
+        wsSend({ t: 'key', id: sv.id, action: 'press', key: e.key, modifiers: keyModifiers(e) });
+        touchVp(sv);
+        return;
+      }
+      return;
+    }
     if (SPECIAL_KEYS.indexOf(e.key) === -1) return;
     e.preventDefault();
     sendKeyAction({ type: 'pressAt', key: e.key });
   });
   proxy.addEventListener('paste', function (e) {
     e.preventDefault();
-    sendKeyAction({ type: 'typeAt', value: e.clipboardData.getData('text') });
+    sendText(e.clipboardData.getData('text'));
   });
 
   // ---------- 当前视口工具：批量填写字段 ----------
@@ -1627,9 +1857,9 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     setTimeout(function () { ink.remove(); }, 600);
   });
 
-  // ---------- 批量截图轮询 ----------
+  // ---------- 实时通道断线兜底：仅在未连接推流时用批量截图轮询 ----------
   setInterval(async function () {
-    if (document.hidden || state.polling) return;
+    if (document.hidden || state.polling || stream.ready) return;
     var ids = state.viewports.filter(function (v) { return !!v.id; }).map(function (v) { return v.id; });
     if (!ids.length) return;
     state.polling = true;
@@ -1642,7 +1872,19 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     finally { state.polling = false; }
   }, 1000);
 
+  // ---------- 页面隐藏时暂停推流，回到前台恢复 ----------
+  document.addEventListener('visibilitychange', function () {
+    if (!stream.ready) return;
+    if (document.hidden) {
+      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'unsub', id: vp.id }); });
+    } else {
+      state.viewports.forEach(function (vp) { if (vp.id) wsSend({ t: 'sub', id: vp.id }); });
+    }
+  });
+
   // ---------- 初始化 ----------
+  window.__wo = { state: state, stats: stats, stream: stream };
+  connectStream();
   addViewport('https://example.com');
   setStatus('已创建视口 1：输入网址后点「打开」，可点右上角「新建视口」多开', 'info');
   updateButtons();

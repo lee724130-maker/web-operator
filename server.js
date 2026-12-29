@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = __dirname;
@@ -33,7 +34,13 @@ function checkedUrl(input) {
   return u.href;
 }
 async function ensureBrowser() {
-  if (!browser || !browser.isConnected()) browser = await chromium.launch({ headless: true });
+  if (!browser || !browser.isConnected()) {
+    browser = await chromium.launch({
+      headless: true,
+      // 多视口同时实时渲染：避免后台页面被节流（定时器/渲染降频）
+      args: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
+    });
+  }
   return browser;
 }
 function pageFor(id) {
@@ -207,13 +214,14 @@ async function clearMarks(page, includeUsed) {
   }
 }
 
-async function pageInfo(page) {
+async function pageInfo(page, withShot = true) {
   const info = await page.evaluate(() => ({
     title: document.title,
     url: location.href,
     text: document.body?.innerText || '',
     links: [...document.querySelectorAll('a[href]')].map(a => ({ text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 120), href: a.href }))
   }));
+  if (!withShot) return { ...info, screenshot: '', imageWidth: VIEWPORT.width, imageHeight: VIEWPORT.height };
   const image = await page.screenshot({ type: 'jpeg', quality: 72 });
   return { ...info, screenshot: image.toString('base64'), imageWidth: VIEWPORT.width, imageHeight: VIEWPORT.height };
 }
@@ -696,12 +704,242 @@ async function confirmOnPage(page, selector, sessionId) {
     await popup.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
     await popup.waitForTimeout(300);
     const info = await pageSnapshot(popup);
-    if (sessionId) sessions.set(sessionId, popup);
+    if (sessionId) { sessions.set(sessionId, popup); await rebindCast(sessionId); }
     return { clicked: true, changed: true, popup: true, url: info.url, title: info.title, page: popup };
   }
   const after = await pageSnapshot(page);
   const changed = before.url !== after.url || before.title !== after.title || before.text !== after.text;
   return { clicked: true, changed, popup: false, url: after.url, title: after.title, page };
+}
+
+// ---------- 实时画面：CDP 推流（screencast）+ WebSocket 输入转发 ----------
+// 每个视口订阅后由浏览器主动推送画面帧（页面有变化才发），鼠标/键盘/滚轮直接转发给网页，
+// 不再靠定时整页截图轮询，滚动、输入、动画都即时可见。
+const casts = new Map(); // sessionId -> cast
+const castPending = new Map(); // sessionId -> { page, promise }
+const CURSOR_STYLES = ['default', 'pointer', 'text', 'wait', 'grab', 'grabbing', 'not-allowed'];
+const FRAME_INTERVAL = 24; // 单视口最高约 40fps，多余帧合并为最新一帧
+const KEY_DEFS = {
+  Enter: { code: 'Enter', vk: 13, text: '\r' },
+  Tab: { code: 'Tab', vk: 9 },
+  Backspace: { code: 'Backspace', vk: 8 },
+  Delete: { code: 'Delete', vk: 46 },
+  Escape: { code: 'Escape', vk: 27 },
+  ArrowUp: { code: 'ArrowUp', vk: 38 },
+  ArrowDown: { code: 'ArrowDown', vk: 40 },
+  ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+  ArrowRight: { code: 'ArrowRight', vk: 39 },
+  Home: { code: 'Home', vk: 36 },
+  End: { code: 'End', vk: 35 },
+  PageUp: { code: 'PageUp', vk: 33 },
+  PageDown: { code: 'PageDown', vk: 34 }
+};
+
+function sendWs(ws, value) {
+  if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(value)); } catch {} }
+}
+function packFrame(id, jpeg) {
+  const header = Buffer.from(JSON.stringify({ i: id }), 'utf8');
+  const out = Buffer.allocUnsafe(2 + header.length + jpeg.length);
+  out.writeUInt16LE(header.length, 0);
+  header.copy(out, 2);
+  jpeg.copy(out, 2 + header.length);
+  return out;
+}
+function flushFrame(id, cast) {
+  if (cast.closed || !cast.lastFrame) return;
+  const clients = [...cast.clients].filter(ws => ws.readyState === 1);
+  if (!clients.length) return;
+  const now = Date.now();
+  const wait = FRAME_INTERVAL - (now - cast.lastSentAt);
+  if (wait > 0) {
+    if (!cast.sendTimer) cast.sendTimer = setTimeout(() => { cast.sendTimer = null; flushFrame(id, cast); }, wait);
+    return;
+  }
+  if (clients.some(ws => ws.bufferedAmount > 2_500_000)) {
+    if (!cast.retryTimer) cast.retryTimer = setTimeout(() => { cast.retryTimer = null; flushFrame(id, cast); }, 80);
+    return;
+  }
+  cast.lastSentAt = now;
+  const payload = packFrame(id, cast.lastFrame);
+  for (const ws of clients) { try { ws.send(payload, { binary: true }); } catch {} }
+}
+async function stopCast(id, cast) {
+  cast = cast || casts.get(id);
+  if (!cast) return;
+  if (casts.get(id) === cast) casts.delete(id);
+  if (cast.closed) return;
+  cast.closed = true;
+  clearTimeout(cast.sendTimer); clearTimeout(cast.retryTimer); clearTimeout(cast.cursorTimer);
+  cast.clients.clear();
+  try { await cast.cdp.send('Page.stopScreencast'); } catch {}
+  try { await cast.cdp.detach(); } catch {}
+}
+function ensureCast(id) {
+  const page = sessions.get(id);
+  if (!page || page.isClosed()) return Promise.reject(new Error('浏览器页面已关闭，请重新打开网址'));
+  const existing = casts.get(id);
+  if (existing && !existing.closed && existing.page === page) return Promise.resolve(existing);
+  const pending = castPending.get(id);
+  if (pending && pending.page === page) return pending.promise;
+  const promise = (async () => {
+    if (existing) await stopCast(id, existing);
+    const cdp = await page.context().newCDPSession(page);
+    const cast = {
+      id, page, cdp, clients: new Set(), lastFrame: null, lastMeta: null, lastSentAt: 0,
+      sendTimer: null, retryTimer: null, cursorTimer: null, cursor: '',
+      pointerX: 0, pointerY: 0, lastClickAt: 0, lastClickX: 0, lastClickY: 0, clickCount: 1, closed: false
+    };
+    casts.set(id, cast);
+    cdp.on('Page.screencastFrame', ev => {
+      if (cast.closed) return;
+      cdp.send('Page.screencastFrameAck', { sessionId: ev.sessionId }).catch(() => {});
+      cast.lastFrame = Buffer.from(ev.data, 'base64');
+      cast.lastMeta = ev.metadata || null;
+      flushFrame(id, cast);
+    });
+    await cdp.send('Page.enable');
+    // 后台页面也保持活跃渲染与定时器（多视口同时实时更新）
+    cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height, everyNthFrame: 1 });
+    return cast;
+  })();
+  const entry = { page, promise };
+  castPending.set(id, entry);
+  const cleanup = () => { if (castPending.get(id) === entry) castPending.delete(id); };
+  promise.then(cleanup, cleanup);
+  return promise;
+}
+// 确认按钮打开新页面后，把该视口的推流订阅迁移到新页面
+async function rebindCast(id) {
+  const cast = casts.get(id);
+  if (!cast) return;
+  const page = sessions.get(id);
+  if (cast.page === page) return;
+  const clients = [...cast.clients];
+  await stopCast(id, cast);
+  if (!clients.length || !page || page.isClosed()) return;
+  try {
+    const next = await ensureCast(id);
+    for (const ws of clients) {
+      if (ws.readyState !== 1) continue;
+      next.clients.add(ws);
+    }
+    if (next.lastFrame) flushFrame(id, next);
+  } catch {}
+}
+async function cursorAt(page, x, y) {
+  const cursor = await page.evaluate(({ x, y }) => {
+    let el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+    if (!el) return 'default';
+    const style = getComputedStyle(el).cursor;
+    if (style && style !== 'auto') return style;
+    if (el.closest('a,button,[role="button"],select,[onclick],summary,label')) return 'pointer';
+    if (el.matches('input:not([type=button]):not([type=submit]),textarea,[contenteditable]:not([contenteditable="false"])')) return 'text';
+    return 'default';
+  }, { x, y }).catch(() => 'default');
+  return CURSOR_STYLES.includes(cursor) ? cursor : 'default';
+}
+function clampCoord(v, max) { const n = Number(v); return Math.max(0, Math.min(max - 1, Number.isFinite(n) ? n : 0)); }
+
+async function handleMouse(ws, msg) {
+  let cast;
+  try { cast = await ensureCast(msg.id); } catch (e) { sendWs(ws, { t: 'stream', id: msg.id, ok: false, error: cleanError(e) }); return; }
+  if (cast.closed) return;
+  const x = clampCoord(msg.x, VIEWPORT.width), y = clampCoord(msg.y, VIEWPORT.height);
+  if (msg.type === 'move') {
+    cast.pointerX = x; cast.pointerY = y;
+    await cast.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 }).catch(() => {});
+    if (!cast.cursorTimer) {
+      cast.cursorTimer = setTimeout(async () => {
+        cast.cursorTimer = null;
+        if (cast.closed) return;
+        const c = await cursorAt(cast.page, cast.pointerX, cast.pointerY);
+        if (c !== cast.cursor) { cast.cursor = c; for (const w of cast.clients) sendWs(w, { t: 'cursor', id: cast.id, cursor: c }); }
+      }, 90);
+    }
+    return;
+  }
+  if (msg.type === 'down') {
+    const now = Date.now();
+    if (now - cast.lastClickAt < 420 && Math.abs(x - cast.lastClickX) < 6 && Math.abs(y - cast.lastClickY) < 6) cast.clickCount = Math.min(3, cast.clickCount + 1);
+    else cast.clickCount = 1;
+    cast.lastClickAt = now; cast.lastClickX = x; cast.lastClickY = y;
+    await cast.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: cast.clickCount }).catch(() => {});
+    return;
+  }
+  if (msg.type === 'up') {
+    await cast.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: cast.clickCount }).catch(() => {});
+    return;
+  }
+  if (msg.type === 'wheel') {
+    await cast.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: Number(msg.deltaX) || 0, deltaY: Number(msg.deltaY) || 0 }).catch(() => {});
+  }
+}
+async function handleKey(ws, msg) {
+  let cast;
+  try { cast = await ensureCast(msg.id); } catch (e) { sendWs(ws, { t: 'stream', id: msg.id, ok: false, error: cleanError(e) }); return; }
+  if (cast.closed) return;
+  if (msg.action === 'text') {
+    const text = String(msg.text || '');
+    if (text) await cast.cdp.send('Input.insertText', { text }).catch(() => {});
+    return;
+  }
+  const modifiers = Number(msg.modifiers) || 0;
+  const key = String(msg.key || '');
+  const def = KEY_DEFS[key];
+  if (def) {
+    const base = { key, code: def.code, windowsVirtualKeyCode: def.vk, nativeVirtualKeyCode: def.vk, modifiers };
+    const down = Object.assign({ type: 'keyDown' }, base);
+    if (def.text) { down.text = def.text; down.unmodifiedText = def.text; }
+    await cast.cdp.send('Input.dispatchKeyEvent', down).catch(() => {});
+    await cast.cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base)).catch(() => {});
+    return;
+  }
+  // 组合键（Ctrl+A / Ctrl+C / Ctrl+Z 等）
+  if (key.length === 1) {
+    const upper = key.toUpperCase();
+    let code = '';
+    if (/[a-z]/i.test(key)) code = 'Key' + upper;
+    else if (/[0-9]/.test(key)) code = 'Digit' + key;
+    const vk = upper.charCodeAt(0);
+    const base = { key, code: code || undefined, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+    await cast.cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, base)).catch(() => {});
+    await cast.cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base)).catch(() => {});
+  }
+}
+function cleanupClient(ws) {
+  if (!ws.subs) return;
+  for (const id of [...ws.subs]) {
+    const cast = casts.get(id);
+    if (cast) { cast.clients.delete(ws); if (!cast.clients.size) stopCast(id, cast); }
+  }
+  ws.subs.clear();
+}
+async function handleWsMessage(ws, msg) {
+  if (msg.t === 'sub') {
+    const id = String(msg.id || '');
+    const page = sessions.get(id);
+    if (!page || page.isClosed()) { sendWs(ws, { t: 'stream', id, ok: false, error: '页面未打开' }); return; }
+    ws.subs = ws.subs || new Set();
+    ws.subs.add(id);
+    let cast;
+    try { cast = await ensureCast(id); } catch (e) { sendWs(ws, { t: 'stream', id, ok: false, error: cleanError(e) }); return; }
+    cast.clients.add(ws);
+    sendWs(ws, { t: 'stream', id, ok: true });
+    if (cast.lastFrame) flushFrame(id, cast);
+    return;
+  }
+  if (msg.t === 'unsub') {
+    const id = String(msg.id || '');
+    if (ws.subs) ws.subs.delete(id);
+    const cast = casts.get(id);
+    if (cast) { cast.clients.delete(ws); if (!cast.clients.size) stopCast(id, cast); }
+    return;
+  }
+  if (msg.t === 'mouse') return handleMouse(ws, msg);
+  if (msg.t === 'key') return handleKey(ws, msg);
 }
 
 async function handle(req, res) {
@@ -733,7 +971,7 @@ async function handle(req, res) {
       return json(res, 200, { shots });
     }
     const page = pageFor(body.id);
-    if (pathname === '/api/read') return json(res, 200, await pageInfo(page));
+    if (pathname === '/api/read') return json(res, 200, await pageInfo(page, body.shot !== false));
     if (pathname === '/api/screenshot') {
       const image = await page.screenshot({ type: 'jpeg', quality: 64 });
       return json(res, 200, { screenshot: image.toString('base64') });
@@ -741,17 +979,7 @@ async function handle(req, res) {
     if (pathname === '/api/hover') {
       const x = Number(body.x), y = Number(body.y);
       await page.mouse.move(x, y);
-      const cursor = await page.evaluate(({ x, y }) => {
-        let el = document.elementFromPoint(x, y);
-        while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
-        if (!el) return 'default';
-        const style = getComputedStyle(el).cursor;
-        if (style && style !== 'auto') return style;
-        if (el.closest('a,button,[role="button"],select,[onclick],summary,label')) return 'pointer';
-        if (el.matches('input:not([type=button]):not([type=submit]),textarea,[contenteditable]:not([contenteditable="false"])')) return 'text';
-        return 'default';
-      }, { x, y });
-      return json(res, 200, { cursor: ['default', 'pointer', 'text', 'wait', 'grab', 'grabbing', 'not-allowed'].includes(cursor) ? cursor : 'default' });
+      return json(res, 200, { cursor: await cursorAt(page, x, y) });
     }
     if (pathname === '/api/pick-selector') {
       const x = Number(body.x), y = Number(body.y);
@@ -828,10 +1056,33 @@ async function handle(req, res) {
       for (const action of body.actions) { await runAction(page, action); results.push(action.type); }
       return json(res, 200, { completed: results, ...(await pageInfo(page)) });
     }
-    if (pathname === '/api/close') { sessions.delete(body.id); await page.context().close(); return json(res, 200, { ok: true }); }
+    if (pathname === '/api/close') { await stopCast(body.id); sessions.delete(body.id); await page.context().close(); return json(res, 200, { ok: true }); }
     return json(res, 404, { error: '找不到此接口' });
   } catch (error) { return json(res, 400, { error: cleanError(error) }); }
 }
 const server = http.createServer((req, res) => { handle(req, res).catch(e => json(res, 500, { error: cleanError(e) })); });
+
+// WebSocket：实时画面推流 + 输入转发
+const wss = new WebSocketServer({ server, maxPayload: 1_000_000 });
+wss.on('connection', (ws, req) => {
+  if (!req.url || !req.url.startsWith('/ws')) { ws.close(); return; }
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('message', (raw, isBinary) => {
+    if (isBinary) return;
+    let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
+    ws.queue = (ws.queue || Promise.resolve()).then(() => handleWsMessage(ws, msg)).catch(() => {});
+  });
+  ws.on('close', () => cleanupClient(ws));
+  ws.on('error', () => {});
+});
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { try { ws.terminate(); } catch {} continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  }
+}, 30000).unref();
+
 server.listen(PORT, () => console.log(`Web Operator is running at http://localhost:${PORT}`));
 process.on('SIGINT', async () => { await browser?.close(); process.exit(0); });
