@@ -343,11 +343,52 @@
     var osa = Element.prototype.setAttribute;
     Element.prototype.setAttribute = function (name, value) {
       try {
-        if (this && this.tagName === 'SCRIPT' && String(name).toLowerCase() === 'src') value = toProxy(String(value));
+        var ln = String(name).toLowerCase();
+        var tag = this && this.tagName;
+        if (tag === 'SCRIPT' && ln === 'src') value = toProxy(String(value));
+        if (tag === 'LINK' && ln === 'href') {
+          var rl = String(this.getAttribute('rel') || '').toLowerCase();
+          if (!/^(canonical|alternate|author|license|help|next|prev|search|dns-prefetch|preconnect)$/.test(rl)) value = toProxy(String(value));
+        }
+        // 内容经代理改写后 SRI 哈希必然不匹配，直接忽略 integrity，避免资源被浏览器拦截
+        if ((tag === 'SCRIPT' || tag === 'LINK') && ln === 'integrity') return;
       } catch (e) {}
       return osa.call(this, name, value);
     };
   } catch (e) {}
+  // ---- 动态 <link>（样式表 / 预加载 / 预取 / manifest / 图标）也走代理：
+  //      页面 JS 动态插入的 link 若直连目标站，字体与模块会以 CORS 模式请求而被拦截 ----
+  function fixLink(el) {
+    try {
+      if (!el || el.tagName !== 'LINK') return;
+      var rel = String(el.getAttribute('rel') || '').toLowerCase();
+      if (/^(canonical|alternate|author|license|help|next|prev|search|dns-prefetch|preconnect)$/.test(rel)) return;
+      var href = el.getAttribute('href');
+      if (!href || href.indexOf('/proxy?vp=') !== -1 || /^(data:|blob:|about:|javascript:|#)/i.test(href)) return;
+      osa.call(el, 'href', toProxy(href));
+    } catch (e) {}
+  }
+  try {
+    var lhd = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, 'href');
+    if (lhd && lhd.set && lhd.configurable) {
+      Object.defineProperty(HTMLLinkElement.prototype, 'href', {
+        configurable: true, enumerable: lhd.enumerable,
+        get: lhd.get,
+        set: function (v) { try { v = toProxy(String(v)); } catch (e) {} return lhd.set.call(this, v); }
+      });
+    }
+  } catch (e) {}
+  ['HTMLLinkElement', 'HTMLScriptElement'].forEach(function (cn) {
+    try {
+      var C = window[cn];
+      if (!C || !C.prototype) return;
+      Object.defineProperty(C.prototype, 'integrity', {
+        configurable: true, enumerable: true,
+        get: function () { return ''; },
+        set: function () {}
+      });
+    } catch (e) {}
+  });
 
   // ---- 动态创建的 iframe 也走代理，保持同源可操作 ----
   function fixIframe(el) {
@@ -355,25 +396,52 @@
       if (!el || el.tagName !== 'IFRAME') return;
       var src = el.getAttribute('src');
       if (!src || src.indexOf('/proxy?vp=') !== -1 || /^(about:|data:|javascript:)/i.test(src)) return;
-      el.setAttribute('src', toProxy(src));
+      osa.call(el, 'src', toProxy(src));
     } catch (e) {}
   }
+  try {
+    var ifd = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+    if (ifd && ifd.set && ifd.configurable) {
+      Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+        configurable: true, enumerable: ifd.enumerable,
+        get: ifd.get,
+        set: function (v) { try { v = toProxy(String(v)); } catch (e) {} return ifd.set.call(this, v); }
+      });
+    }
+  } catch (e) {}
+  // ---- Web Worker：脚本也走代理（同源），否则跨域 Worker 会被浏览器拒绝 ----
+  try {
+    var OW = window.Worker;
+    if (OW) {
+      var PW = function (u, o) { return new OW(toProxy(String(u)), o); };
+      PW.prototype = OW.prototype;
+      window.Worker = PW;
+    }
+  } catch (e) {}
   try {
     var mo = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var m = muts[i];
-        if (m.type === 'attributes' && m.target && m.target.tagName === 'IFRAME') fixIframe(m.target);
+        if (m.type === 'attributes' && m.target) {
+          if (m.target.tagName === 'IFRAME') fixIframe(m.target);
+          else if (m.target.tagName === 'LINK' && m.attributeName === 'href') fixLink(m.target);
+        }
         if (m.addedNodes) {
           for (var j = 0; j < m.addedNodes.length; j++) {
             var n = m.addedNodes[j];
             if (!n || n.nodeType !== 1) continue;
             if (n.tagName === 'IFRAME') fixIframe(n);
-            else if (n.querySelectorAll) Array.prototype.forEach.call(n.querySelectorAll('iframe[src]'), fixIframe);
+            else if (n.tagName === 'LINK') fixLink(n);
+            if (n.querySelectorAll) {
+              Array.prototype.forEach.call(n.querySelectorAll('iframe[src]'), fixIframe);
+              Array.prototype.forEach.call(n.querySelectorAll('link[href]'), fixLink);
+            }
           }
         }
       }
     });
-    if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'href'] });
     Array.prototype.forEach.call(document.querySelectorAll('iframe[src]'), fixIframe);
+    Array.prototype.forEach.call(document.querySelectorAll('link[href]'), fixLink);
   } catch (e) {}
 })();

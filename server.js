@@ -10,7 +10,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = __dirname;
-const VIEWPORT = { width: 1440, height: 900 };
+const VIEWPORT = { width: 1600, height: 900 };
 const sessions = new Map();
 let browser;
 
@@ -1032,6 +1032,29 @@ function rewriteModuleImports(js, baseUrl, key, origin) {
     } catch { return m; }
   });
 }
+// 把 CSS 里的 url(...) / @import 改写成同源代理地址：CSS 本身经 /proxy 返回，
+// 相对路径会解析到 localhost:3000 而不是目标站，字体/图片/子样式表必须显式走代理
+function rewriteCss(css, baseUrl, key, origin) {
+  const toP = raw => {
+    const s = String(raw).trim().replace(/^['"]|['"]$/g, '');
+    if (!s || /^(data:|blob:|about:|javascript:|#|var\()/i.test(s)) return null;
+    try {
+      const abs = new URL(s, baseUrl).href;
+      if (!/^https?:/i.test(abs)) return null;
+      if (abs.indexOf(origin + '/proxy?vp=') === 0) return null;
+      return proxyUrlFor(origin, key, abs);
+    } catch { return null; }
+  };
+  let out = css.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s'"]+))\s*\)/gi, (m, dq, sq, bare) => {
+    const p = toP(dq !== undefined ? dq : (sq !== undefined ? sq : bare));
+    return p ? 'url("' + p + '")' : m;
+  });
+  out = out.replace(/(@import\s+)(["'])([^"']+)\2/gi, (m, pre, q, spec) => {
+    const p = toP(spec);
+    return p ? pre + q + p + q : m;
+  });
+  return out;
+}
 function rewriteHtml(html, targetUrl, key, origin) {
   const baseHref = targetUrl.href;
   const rewriteAttr = (tag, attrRe) => tag.replace(attrRe, (m, pre, q, dq, sq, bare) => {
@@ -1043,11 +1066,13 @@ function rewriteHtml(html, targetUrl, key, origin) {
     } catch { return m; }
   });
   // 先整体摘出 <script>…</script>（含内联脚本），避免后面的标签正则误改脚本字符串里的 HTML 片段
+  const stripIntegrity = attrs => attrs.replace(/\sintegrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
   const scriptSlots = [];
   html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (m, attrs, body) => {
     if (/\ssrc\s*=/i.test(attrs)) {
       // 所有外链脚本（普通/模块）都走代理：统一做 location 改写、Cookie 罐隔离，避免跨域脚本直连目标站
-      const outAttrs = rewriteAttr(attrs, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      // 注意：脚本内容会被改写，原 integrity 哈希必然不匹配，必须去掉 SRI 校验属性
+      const outAttrs = stripIntegrity(rewriteAttr(attrs, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i));
       scriptSlots.push('<script' + outAttrs + '>' + body + '</script>');
       return '\u0000WOSCRIPT' + (scriptSlots.length - 1) + '\u0000';
     }
@@ -1085,9 +1110,15 @@ function rewriteHtml(html, targetUrl, key, origin) {
     return rewriteAttr(tag, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
   });
   html = html.replace(/<link\b[^>]*>/gi, tag => {
-    if (!/rel\s*=\s*["']?modulepreload["']?/i.test(tag) || !/\shref\s*=/i.test(tag)) return tag;
-    return rewriteAttr(tag, /(\shref\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    let t = stripIntegrity(tag);
+    const rel = ((t.match(/\brel\s*=\s*["']?([^"'\s>]+)/i) || [])[1] || '').toLowerCase();
+    // 样式表/预加载/预取/manifest 等一律走代理：既保持同源可读写，也让 CSS 内的 url() 能被改写到代理
+    const skip = /^(canonical|alternate|author|license|help|next|prev|search|dns-prefetch|preconnect)$/.test(rel);
+    if (!skip && /\shref\s*=/i.test(t)) t = rewriteAttr(t, /(\shref\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    return t;
   });
+  // 内联 <style> 里的 url() / @import 同样改写
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (m, open, body, close) => open + rewriteCss(body, baseHref, key, origin) + close);
   html = html.replace(/\u0000WOSCRIPT(\d+)\u0000/g, (m, i) => scriptSlots[+i] !== undefined ? scriptSlots[+i] : '');
   const cfg = JSON.stringify({ vp: key, base: baseHref }).replace(/</g, '\\u003c');
   const inject = '<base href="' + escHtml(baseHref) + '"><script>window.__WO_CFG__=' + cfg + ';' + INJECT_JS.replace(/<\/script/gi, '<\\/script') + '</script>';
@@ -1191,6 +1222,8 @@ function sendUpstream(targetUrl, method, headers, bodyBuf, proxyUrl, timeoutMs) 
 }
 function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
   try {
+    // 统一补上 CORS 头：页面里有些资源（manifest、字体、跨域 fetch 等）会以 CORS 模式请求，缺头会被浏览器拦截
+    const corsH = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'cross-origin-resource-policy': 'cross-origin' };
     const status = proxyRes.statusCode || 200;
     const setCookies = proxyRes.headers['set-cookie'] || [];
     for (const sc of setCookies) storeCookie(key, sc, targetUrl);
@@ -1204,6 +1237,7 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
         if (PROXY_DROP.has(lk) || lk === 'content-length') continue;
         out[k] = v;
       }
+      Object.assign(out, corsH);
       if (/^https?:/i.test(absLoc)) out['location'] = proxyUrlFor(origin, key, absLoc);
       res.writeHead(status, out);
       proxyRes.resume();
@@ -1213,7 +1247,8 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
     const enc = String(proxyRes.headers['content-encoding'] || '').toLowerCase();
     const isHtml = /text\/html|application\/xhtml\+xml/i.test(ct);
     const isJs = /javascript|ecmascript/i.test(ct);
-    if (isHtml || isJs) {
+    const isCss = /text\/css/i.test(ct);
+    if (isHtml || isJs || isCss) {
       const chunks = [];
       proxyRes.on('data', c => chunks.push(c));
       proxyRes.on('end', () => {
@@ -1222,6 +1257,7 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
           if (enc) { try { buf = decodeBody(buf, enc); } catch {} }
           let text = buf.toString('utf8');
           if (isHtml) text = rewriteHtml(text, targetUrl, key, origin);
+          else if (isCss) text = rewriteCss(text, targetUrl.href, key, origin);
           else text = rewriteLocationJS(rewriteModuleImports(text, targetUrl.href, key, origin));
           const outBuf = Buffer.from(text, 'utf8');
           const out = {};
@@ -1230,9 +1266,10 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
             if (PROXY_DROP.has(lk) || lk === 'content-encoding' || lk === 'content-length' || lk === 'content-type') continue;
             out[k] = v;
           }
-          out['content-type'] = isHtml ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8';
+          out['content-type'] = isHtml ? 'text/html; charset=utf-8' : (isCss ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8');
           out['content-length'] = String(outBuf.length);
           out['cache-control'] = 'no-store';
+          Object.assign(out, corsH);
           res.writeHead(status, out);
           res.end(outBuf);
         } catch (e) { try { proxyErrorPage(res, 502, '页面处理失败：' + cleanError(e)); } catch {} }
@@ -1245,6 +1282,7 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
       if (PROXY_DROP.has(k.toLowerCase())) continue;
       out[k] = v;
     }
+    Object.assign(out, corsH);
     res.writeHead(status, out);
     proxyRes.pipe(res);
   } catch (e) { try { proxyErrorPage(res, 502, cleanError(e)); } catch {} }
@@ -1252,6 +1290,15 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
 async function handleProxy(req, res, urlObj) {
   const key = String(urlObj.searchParams.get('vp') || 'default');
   const origin = 'http://' + (req.headers.host || ('localhost:' + PORT));
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+      'access-control-allow-headers': req.headers['access-control-request-headers'] || '*',
+      'access-control-max-age': '600'
+    });
+    return res.end();
+  }
   const rawTarget = urlObj.searchParams.get('u');
   if (!rawTarget) return proxyErrorPage(res, 400, '缺少要访问的网址');
   let targetUrl;
@@ -1264,8 +1311,14 @@ async function handleProxy(req, res, urlObj) {
     try { bodyBuf = await readRawBody(req); } catch (e) { return proxyErrorPage(res, 413, cleanError(e)); }
   }
   const headers = {};
-  const forward = ['accept', 'accept-language', 'content-type', 'x-requested-with', 'range', 'if-none-match', 'if-modified-since', 'authorization'];
-  for (const h of forward) if (req.headers[h]) headers[h] = req.headers[h];
+  // 透传浏览器请求头：保留标准头 + 站点自定义头（x-pm-appversion、x-csrf-token 等），
+  // 丢弃逐跳头以及由代理自己重建的 host/origin/referer/cookie 等
+  const dropReq = new Set(['host', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'origin', 'referer', 'cookie', 'accept-encoding', 'content-length', 'expect', 'http2-settings']);
+  for (const [k, v] of Object.entries(req.headers)) {
+    const lk = k.toLowerCase();
+    if (dropReq.has(lk) || lk.startsWith('sec-') || lk.startsWith('proxy-')) continue;
+    headers[lk] = v;
+  }
   headers['accept-encoding'] = 'identity';
   headers['host'] = targetUrl.host;
   headers['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
