@@ -1,13 +1,27 @@
 {
   "name": "web-operator",
   "version": "1.0.0",
-  "private": true,
-  "description": "网页查看与浏览器自动化服务",
+  "description": "多视口网页操作台：原生 iframe 真实网页 + 无痕会话 + 同步选取 + 批量导入 + 确认提交",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
     "playwright": "^1.58.0",
     "ws": "^8.23.4"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "playwright",
+    "browser-automation",
+    "reverse-proxy",
+    "multi-viewport",
+    "incognito"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lee724130-maker/web-operator.git"
   }
 }
