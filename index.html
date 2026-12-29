@@ -195,22 +195,26 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .vp-urlrow .btn{flex:none}
 .vp-preview{
   position:relative;background:#e9edf3;border:1px solid var(--border-strong);border-radius:12px;
-  overflow:auto;max-height:calc(100vh - 330px);min-height:230px;outline:none;
-  display:flex;align-items:flex-start;justify-content:center;
+  overflow:hidden;min-height:230px;outline:none;
+  display:flex;align-items:center;justify-content:center;
   transition:border-color .2s,box-shadow .25s;
 }
-.stage{position:relative;width:100%;min-height:230px;display:flex;align-items:flex-start;justify-content:center}
-.vp-img{display:block;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease;background:#eef1f6;outline:none}
-.vp-img.has-img{opacity:1}
+.stage{position:relative;width:100%;min-height:230px;display:flex;align-items:center;justify-content:center;flex:none;margin:0 auto}
+.vp-img{display:none;width:100%;height:auto;cursor:default;user-select:none;-webkit-user-drag:none;opacity:0;transition:opacity .35s ease;background:#eef1f6;outline:none}
+.vp-img.has-img{display:block;opacity:1}
 .vp-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;display:block;opacity:0;transition:opacity .28s ease}
 .vp-frame.has-frame{opacity:1}
-.stage.native{aspect-ratio:1440/900;min-height:230px}
+/* 原生模式：iframe 固定按 1440×900 的逻辑视口渲染（桌面版式），再由 JS 等比缩放到可用区域内，
+   保证整屏实时画面一次完整可见、不出现滚动条 */
+.stage.native{aspect-ratio:auto;min-height:0;overflow:hidden;border-radius:11px}
+.stage.native .vp-frame{position:absolute;left:0;top:0;right:auto;bottom:auto;width:1440px;height:900px;transform-origin:0 0}
 .stage.native .vp-img{display:none}
 .stage.native .empty{display:none}
-/* 原生模式的网页由 iframe 按 16:10 完整渲染，不能再受“兼容模式”的 max-height 限制，否则单视口时会被裁掉下半页 */
-.vp-preview.native{overflow:hidden;max-height:none}
+.vp-preview.native{overflow:hidden;max-height:none;min-height:0;background:#fff}
 .vp-native{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#1d4ed8;background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.28);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
 .vp-native::before{content:"";width:6px;height:6px;border-radius:50%;background:#2563eb}
+.vp-incognito{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#6d28d9;background:rgba(124,58,237,.09);border:1px solid rgba(124,58,237,.26);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
+.vp-incognito::before{content:"";width:6px;height:6px;border-radius:50%;background:#7c3aed}
 .vp-preview.picking .vp-frame{outline:2px solid rgba(37,99,235,.6);outline-offset:-2px}
 .vp-live{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#059669;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);border-radius:999px;padding:1px 7px;flex:none;letter-spacing:.02em}
 .vp-live::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;animation:livePulse 1.7s ease-out infinite}
@@ -492,6 +496,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   <article class="vp-card">
     <header class="vp-head">
       <span class="vp-badge"></span>
+      <span class="vp-incognito" title="无痕浏览：每个视口独立会话，刷新后清空 Cookie 与本地存储">无痕</span>
       <span class="vp-native hidden" title="原生模式：iframe 直接渲染真实网页，可直接点击、输入、滚动">原生</span>
       <span class="vp-live hidden" title="实时画面通道已连接（即时刷新）">实时</span>
       <span class="pill vp-title">等待连接</span>
@@ -950,6 +955,38 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
   function newProxyKey(vp) { return 'v' + vp.vid + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function proxySrc(key, url) { return location.origin + '/proxy?vp=' + encodeURIComponent(key) + '&u=' + encodeURIComponent(url); }
 
+  // ---- 实时画面自适应：把 1440×900 的逻辑画面等比缩放到可用区域内，整屏完整可见、不出现滚动条 ----
+  var STAGE_LOGICAL_W = 1440, STAGE_LOGICAL_H = 900;
+  function fitStage(vp) {
+    if (!vp || !vp.el || !vp.el.stage || !vp.el.preview) return;
+    var stage = vp.el.stage, preview = vp.el.preview, frame = vp.el.frame;
+    if (vp.mode !== 'native' && vp.mode !== 'stream') {
+      stage.style.width = ''; stage.style.height = '';
+      if (frame) frame.style.transform = '';
+      return;
+    }
+    var availW = preview.clientWidth;
+    if (!availW) return;
+    // 高度不超过当前窗口可用高度（给顶栏/卡片头/网址栏留空间），这样不用滚动页面就能看完整屏画面
+    var maxH = Math.max(220, window.innerHeight - 200);
+    var w = Math.min(availW, maxH * STAGE_LOGICAL_W / STAGE_LOGICAL_H);
+    var h = w * STAGE_LOGICAL_H / STAGE_LOGICAL_W;
+    stage.style.width = Math.round(w) + 'px';
+    stage.style.height = Math.round(h) + 'px';
+    if (vp.mode === 'native' && frame) frame.style.transform = 'scale(' + (w / STAGE_LOGICAL_W) + ')';
+  }
+  function fitAllStages() { (state.viewports || []).forEach(function (v) { fitStage(v); }); }
+  var _stageRO = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    _stageRO = new ResizeObserver(function (entries) {
+      entries.forEach(function (en) {
+        var vp = en.target && en.target.__woVp;
+        if (vp) fitStage(vp);
+      });
+    });
+  }
+  window.addEventListener('resize', function () { fitAllStages(); });
+
   function cleanupVpConnection(vp) {
     var oldId = vp.id;
     if (oldId && oldId.indexOf('native:') !== 0) {
@@ -978,6 +1015,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     if (vp.ctx) vp.ctx.clearRect(0, 0, IMG_W, IMG_H);
     vp.el.img.classList.remove('has-img');
     vp.el.empty.classList.remove('hidden');
+    fitStage(vp);
   }
   function resetVpState(vp) {
     vp.fields = []; vp.confirmBtn = null; vp.picking = null; vp.syncFrom = null;
@@ -1531,6 +1569,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.el.empty.classList.remove('hidden');
     vp.el.img.classList.remove('has-img');
     if (vp.el.native) vp.el.native.classList.add('hidden');
+    fitStage(vp);
     renderFields(vp);
     updateConn(); renderSummary(); updateButtons();
     return new Promise(function (resolve) {
@@ -1547,6 +1586,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.id = data.id;
     vp.nativeUrl = '';
     vp.el.urlInput.value = data.url || url;
+    fitStage(vp);
     renderFields(vp);
     resetStream(vp, null);
     applyData(vp, data);
@@ -1678,6 +1718,10 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     };
     vp.ctx = vp.el.img && vp.el.img.getContext ? vp.el.img.getContext('2d') : null;
     bindNativeFrame(vp);
+    if (vp.el.preview) {
+      vp.el.preview.__woVp = vp;
+      if (_stageRO) _stageRO.observe(vp.el.preview);
+    }
     vp.el.badge.textContent = '视口 ' + vid;
     vp.el.urlInput.value = url || 'https://example.com';
     state.viewports.push(vp);
@@ -1752,19 +1796,33 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       if (!target) { setVpMsg(vp, 'error', '没有可刷新的网址'); return; }
       setVpMsg(vp, 'info', '正在刷新页面…');
       try {
+        // 无痕刷新：换一个新的视口会话 key（清空旧 Cookie 罐 + 新的本地存储/IndexedDB 命名空间），相当于新开一个无痕页面
+        var oldKey = vp.proxyKey;
+        var newKey = newProxyKey(vp);
+        vp.proxyKey = newKey;
+        vp.id = 'native:' + newKey;
+        vp.nativeUrl = target;
         vp.nativeReady = false;
         vp.el.frame.classList.remove('has-frame');
-        vp.el.frame.src = proxySrc(vp.proxyKey, target);
-        setVpMsg(vp, 'ok', '已刷新页面');
+        if (oldKey) api('/api/proxy-close', { vp: oldKey }).catch(function () {});
+        fitStage(vp);
+        vp.el.frame.src = proxySrc(newKey, target);
+        setVpMsg(vp, 'ok', '已刷新页面（全新无痕会话）');
       } catch (e) { setVpMsg(vp, 'error', '刷新失败：' + e.message); }
       return;
     }
+    // 兼容模式（Playwright）：关闭旧会话（旧的无痕上下文），重新打开一个全新的无痕页面
+    var url = vp.pageUrl || vp.el.urlInput.value.trim();
+    if (!url) { setVpMsg(vp, 'error', '没有可刷新的网址'); return; }
     setBusy(true);
+    setVpMsg(vp, 'info', '正在刷新页面…');
     try {
-      applyData(vp, await api('/api/read', { id: vp.id }));
-      setVpMsg(vp, 'ok', '已刷新页面画面');
-    } catch (e) { setVpMsg(vp, 'error', '刷新失败：' + e.message); }
-    finally { setBusy(false); }
+      cleanupVpConnection(vp);
+      await streamOpen(vp, url);
+      setVpMsg(vp, 'ok', '已刷新页面（全新无痕会话）');
+    } catch (e) {
+      setVpMsg(vp, 'error', '刷新失败：' + e.message);
+    } finally { setBusy(false); }
   }
 
   function closeVp(vp) {

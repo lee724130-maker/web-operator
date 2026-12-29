@@ -90,6 +90,37 @@
   WO_L.valueOf = function () { return cfg.base; };
   window.__WO_L = WO_L;
 
+  // ---- 无痕浏览：localStorage / sessionStorage 改为内存实现（每次刷新清空，各视口互不共享）；
+  //      indexedDB 按视口会话 key 加前缀（刷新后换新 key = 全新空库）；Cookie 由服务端按视口 Cookie 罐隔离并在刷新时清空 ----
+  function makeMemoryStorage() {
+    var data = {};
+    var api = {
+      getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+      setItem: function (k, v) { data[String(k)] = String(v); },
+      removeItem: function (k) { delete data[String(k)]; },
+      clear: function () { data = {}; },
+      key: function (i) { var ks = Object.keys(data); return i >= 0 && i < ks.length ? ks[i] : null; }
+    };
+    try { Object.defineProperty(api, 'length', { get: function () { return Object.keys(data).length; } }); } catch (e) {}
+    return api;
+  }
+  try {
+    var _ls = makeMemoryStorage(), _ss = makeMemoryStorage();
+    Object.defineProperty(window, 'localStorage', { configurable: true, enumerable: true, get: function () { return _ls; } });
+    Object.defineProperty(window, 'sessionStorage', { configurable: true, enumerable: true, get: function () { return _ss; } });
+  } catch (e) {}
+  try {
+    if (window.IDBFactory && IDBFactory.prototype) {
+      var idbPrefix = '__wo_' + cfg.vp + '_';
+      var oidbOpen = IDBFactory.prototype.open, oidbDel = IDBFactory.prototype.deleteDatabase;
+      IDBFactory.prototype.open = function (name, version) {
+        var n = idbPrefix + String(name);
+        return version === undefined ? oidbOpen.call(this, n) : oidbOpen.call(this, n, version);
+      };
+      IDBFactory.prototype.deleteDatabase = function (name) { return oidbDel.call(this, idbPrefix + String(name)); };
+    }
+  } catch (e) {}
+
   // ---- 请求转发：fetch / XHR / sendBeacon ----
   try {
     var ofetch = window.fetch;
