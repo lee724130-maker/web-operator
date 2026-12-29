@@ -1023,6 +1023,133 @@ function rewriteLocationJS(js) {
     .replace(/(^|[^.\w$])location\s*\.\s*(href|hostname|host|origin|protocol|pathname|search|hash|replace|assign|reload|toString)\b/g, '$1__WO_L.$2');
 }
 // 模块脚本里的相对 import 改写为代理地址（保证 ES Module 也能同源加载）
+// 把 JS 里 `.postMessage(msg, targetOrigin)` 的第二个参数包成 __WO_TG(targetOrigin)：
+// 代理下 iframe 与父页面的真实源都是 localhost，页面写的目标站点源会导致消息被浏览器丢弃；
+// 由注入脚本提供的 __WO_TG 在运行时换成真实同源源（数组等非字符串参数原样返回）。
+// 用轻量词法扫描跳过字符串/注释/模板/正则，避免误改字面量内容。
+function rewritePostMessageOrigins(js) {
+  if (!js || js.indexOf('postMessage') === -1) return js;
+  const N = js.length;
+  const isIdChar = c => !!c && /[\w$]/.test(c);
+  const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'new', 'delete', 'void', 'throw', 'else', 'do', 'yield', 'await']);
+  function skipQuoted(pos, quote) {
+    pos++;
+    while (pos < N) {
+      const c = js[pos];
+      if (c === '\\') { pos += 2; continue; }
+      if (c === quote) return pos + 1;
+      if (c === '\n') return pos;
+      pos++;
+    }
+    return N;
+  }
+  function skipTemplate(pos) {
+    pos++;
+    while (pos < N) {
+      const c = js[pos];
+      if (c === '\\') { pos += 2; continue; }
+      if (c === '`') return pos + 1;
+      if (c === '$' && js[pos + 1] === '{') {
+        pos += 2; let d = 1;
+        while (pos < N && d > 0) {
+          const ch = js[pos];
+          if (ch === '{') { d++; pos++; }
+          else if (ch === '}') { d--; pos++; }
+          else if (ch === '"' || ch === "'") pos = skipQuoted(pos, ch);
+          else if (ch === '`') pos = skipTemplate(pos);
+          else if (ch === '/' && js[pos + 1] === '/') { while (pos < N && js[pos] !== '\n') pos++; }
+          else if (ch === '/' && js[pos + 1] === '*') { const e = js.indexOf('*/', pos + 2); pos = e === -1 ? N : e + 2; }
+          else pos++;
+        }
+        continue;
+      }
+      pos++;
+    }
+    return N;
+  }
+  function skipRegex(pos) {
+    pos++;
+    let inClass = false;
+    while (pos < N) {
+      const c = js[pos];
+      if (c === '\\') { pos += 2; continue; }
+      if (c === '[') inClass = true;
+      else if (c === ']') inClass = false;
+      else if (c === '/' && !inClass) { pos++; while (pos < N && /[a-z]/i.test(js[pos])) pos++; return pos; }
+      else if (c === '\n') return pos;
+      pos++;
+    }
+    return N;
+  }
+  function parseCall(openPos) {
+    let pos = openPos + 1;
+    const args = [];
+    let argStart = pos, depth = 0;
+    while (pos < N) {
+      const c = js[pos];
+      if (c === '"' || c === "'") { pos = skipQuoted(pos, c); continue; }
+      if (c === '`') { pos = skipTemplate(pos); continue; }
+      if (c === '/' && js[pos + 1] === '/') { pos += 2; while (pos < N && js[pos] !== '\n') pos++; continue; }
+      if (c === '/' && js[pos + 1] === '*') { const e = js.indexOf('*/', pos + 2); pos = e === -1 ? N : e + 2; continue; }
+      if (c === '(' || c === '[' || c === '{') { depth++; pos++; continue; }
+      if (c === ')' ) {
+        if (depth === 0) { args.push({ start: argStart, end: pos }); return { end: pos, args }; }
+        depth--; pos++; continue;
+      }
+      if (c === ']' || c === '}') { depth--; pos++; continue; }
+      if (c === ',' && depth === 0) { args.push({ start: argStart, end: pos }); pos++; argStart = pos; continue; }
+      pos++;
+    }
+    return { end: N, args };
+  }
+  let out = '';
+  let i = 0, lastSig = '', word = '', prevWord = '';
+  while (i < N) {
+    const c = js[i];
+    if (c === '"' || c === "'") { const e = skipQuoted(i, c); out += js.slice(i, e); i = e; lastSig = c; prevWord = ''; continue; }
+    if (c === '`') { const e = skipTemplate(i); out += js.slice(i, e); i = e; lastSig = '`'; prevWord = ''; continue; }
+    if (c === '/' && js[i + 1] === '/') { let e = js.indexOf('\n', i); if (e === -1) e = N; out += js.slice(i, e); i = e; continue; }
+    if (c === '/' && js[i + 1] === '*') { let e = js.indexOf('*/', i + 2); e = e === -1 ? N : e + 2; out += js.slice(i, e); i = e; continue; }
+    if (c === '/' && (!lastSig || /[(\[{,=:!&|?;+\-*%<>~^]/.test(lastSig) || REGEX_KEYWORDS.has(prevWord))) {
+      const e = skipRegex(i); out += js.slice(i, e); i = e; lastSig = '/'; prevWord = ''; continue;
+    }
+    if (isIdChar(c)) {
+      let e = i; while (e < N && isIdChar(js[e])) e++;
+      word = js.slice(i, e);
+      if (word === 'postMessage' && out.endsWith('.')) {
+        let p = e; while (p < N && /\s/.test(js[p])) p++;
+        if (js[p] === '(') {
+          const call = parseCall(p);
+          if (call.args.length >= 2) {
+            const a2 = call.args[1];
+            const argText = js.slice(a2.start, a2.end);
+            const trimmed = argText.trim();
+            if (trimmed && !/^__WO_TG\s*\(/.test(trimmed) && !/__WO_TG\s*\(\s*$/.test(trimmed)) {
+              const lead = argText.match(/^\s*/)[0];
+              const trail = argText.match(/\s*$/)[0];
+              const core = argText.slice(lead.length, argText.length - trail.length);
+              // 用 typeof 保护：Worker 等没有注入脚本的环境里 __WO_TG 不存在，原样返回参数
+              out += js.slice(i, a2.start) + lead + '(typeof __WO_TG==="function"?__WO_TG(' + core + '):' + core + ')' + trail + js.slice(a2.end, call.end + 1);
+              i = call.end + 1;
+              lastSig = ')'; prevWord = ''; word = '';
+              continue;
+            }
+          }
+          out += js.slice(i, call.end + 1);
+          i = call.end + 1;
+          lastSig = ')'; prevWord = ''; word = '';
+          continue;
+        }
+      }
+      out += word; prevWord = word; word = ''; lastSig = js[e - 1]; i = e;
+      continue;
+    }
+    out += c;
+    if (!/\s/.test(c)) lastSig = c;
+    i++;
+  }
+  return out;
+}
 function rewriteModuleImports(js, baseUrl, key, origin) {
   return js.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'`])([^"'`\r\n]+)\2/g, (m, pre, q, spec) => {
     if (!/^(\.{0,2}\/|https?:\/\/)/i.test(spec)) return m;
@@ -1088,6 +1215,7 @@ function rewriteHtml(html, targetUrl, key, origin) {
     let out = body;
     if (isModule) out = rewriteModuleImports(out, baseHref, key, origin);
     out = rewriteLocationJS(out);
+    out = rewritePostMessageOrigins(out);
     scriptSlots.push('<script' + attrs + '>' + out + '</script>');
     return '\u0000WOSCRIPT' + (scriptSlots.length - 1) + '\u0000';
   });
@@ -1294,7 +1422,7 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
           let text = buf.toString('utf8');
           if (isHtml) text = rewriteHtml(text, targetUrl, key, origin);
           else if (isCss) text = rewriteCss(text, targetUrl.href, key, origin);
-          else text = rewriteLocationJS(rewriteModuleImports(text, targetUrl.href, key, origin));
+          else text = rewritePostMessageOrigins(rewriteLocationJS(rewriteModuleImports(text, targetUrl.href, key, origin)));
           const outBuf = Buffer.from(text, 'utf8');
           const out = {};
           for (const [k, v] of Object.entries(proxyRes.headers)) {

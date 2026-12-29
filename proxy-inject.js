@@ -40,7 +40,52 @@
     }
     return u;
   }
+  // 反向还原：把代理地址还原成目标站点原始地址（页面脚本读取 href 等属性时看到的是真实目标地址）
+  function fromProxy(u) {
+    try {
+      var s = String(u);
+      if (s.indexOf('/proxy?vp=') === -1) return u;
+      var x = new URL(s);
+      if (x.origin !== APP_ORIGIN) return u;
+      var t = x.searchParams.get('u');
+      if (t && /^https?:/i.test(t)) return t;
+    } catch (e) {}
+    return u;
+  }
   window.__WO__ = { vp: cfg.vp, base: cfg.base, proxyUrl: proxyUrl, abs: abs };
+
+  // ---- 跨 iframe 的 postMessage 兼容 ----
+  // 代理下父页面与子 iframe 的真实源都是 APP_ORIGIN，但页面脚本里的 location 被伪装成了目标站点源：
+  //  1) 父/子调用 postMessage(msg, targetOrigin) 时，targetOrigin 常写目标站点源（如 https://account-api.proton.me），
+  //     浏览器会因与接收窗口真实源不符而丢弃消息（Proton 注册页的挑战 iframe 因此无法回调，用户名输入框一直只读）。
+  //     服务端会改写 JS 中 .postMessage(msg, origin) 的第二个参数为 __WO_TG(origin)，这里把它统一换成真实同源源。
+  //     （不在运行时替换 window.postMessage：那样会让消息的 event.source 变成接收窗口自身，破坏 iframe 来源校验）
+  //  2) 监听方常校验 event.origin 是否等于预期的目标站点源，这里把同源消息的 origin 还原成发送方页面伪装后的源。
+  try {
+    var realOrigin = location.origin;
+    window.__WO_TG = function (o) {
+      try {
+        if (typeof o === 'string' && o !== '*' && /^https?:/i.test(o) && o !== realOrigin) return realOrigin;
+      } catch (e) {}
+      return o;
+    };
+    var med = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'origin');
+    if (med && med.get && med.configurable) {
+      Object.defineProperty(MessageEvent.prototype, 'origin', {
+        configurable: true, enumerable: med.enumerable,
+        get: function () {
+          var real = med.get.call(this);
+          if (real === realOrigin) {
+            try {
+              var src = this.source;
+              if (src && src.__WO_CFG__ && src.__WO_CFG__.base) return new URL(src.__WO_CFG__.base).origin;
+            } catch (e) {}
+          }
+          return real;
+        }
+      });
+    }
+  } catch (e) {}
 
   // ---- 伪装的 location：页面脚本读到的主机名/域名/路径应是“目标站点”的，而不是本地代理地址。
   //      很多网站会校验 location.hostname / location.host / location.origin，或拿 location.href 拼接口，
@@ -373,7 +418,7 @@
     if (lhd && lhd.set && lhd.configurable) {
       Object.defineProperty(HTMLLinkElement.prototype, 'href', {
         configurable: true, enumerable: lhd.enumerable,
-        get: lhd.get,
+        get: function () { return fromProxy(lhd.get.call(this)); },
         set: function (v) { try { v = toProxy(String(v)); } catch (e) {} return lhd.set.call(this, v); }
       });
     }
