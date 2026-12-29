@@ -39,8 +39,10 @@ npm start
 - **导入与确认在本地完成**：导入内容直接写入 iframe 内的真实输入框（同样支持只读/禁用/限长解除、宽松定位、下拉框、富文本），确认按钮直接点击并校验 URL/标题/正文变化，速度快、无服务端往返。
 - **自动回退**：如果代理打开失败（目标不可达、被拦截等），该视口会自动切换到兼容模式（Playwright + 实时推流），保证仍可操作；也可在应用地址后加 `?mode=stream` 强制使用兼容模式。
 - **代理地址一律使用绝对地址**：注入的 `<base href="目标站点">` 会把页面里的相对路径解析到目标站点域名（曾导致 `/proxy?...` 请求发往目标站而全部 502）。因此 `proxyUrlFor` 与 `proxy-inject.js` 中的代理地址都基于 `location.origin` 拼成绝对地址，改写脚本时不要改回相对路径。
-- **网络代理兜底**：直连目标站失败时（本机需科学上网、或 Node 不走系统代理），服务端会自动尝试环境变量 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` 以及本机常见代理端口（7890、7897、10809、7891、1087、8888、1080），多候选并发竞速、谁先成功用谁（HTTPS 走 CONNECT 隧道）；本机地址（localhost/127.x/::1/*.localhost）绝不走外部代理。全部失败才返回 502，并在服务端日志打印 `[proxy] 直连失败 / 打开失败`。
-- **已知限制**：代理无法穿透目标网站严格的反爬/风控校验、部分需要 Service Worker / WebSocket 的站点；这类站点可改用兼容模式（`?mode=stream`）。
+- **网络代理兜底**：直连目标站失败时（本机需科学上网、或 Node 不走系统代理），服务端会自动尝试环境变量 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` 以及本机常见代理端口（7890、7897、10809、7891、1087、8888、1080），多候选并发竞速、谁先成功用谁（HTTPS 走 CONNECT 隧道）；本机地址（localhost/127.x/::1/*.localhost）绝不走外部代理。直连失败会按域名缓存 5 分钟，后续请求直接走代理，避免每次等待超时。全部失败才返回 502，并在服务端日志打印 `[proxy] 直连失败 / 打开失败`。
+- **脚本走代理 + 伪装 location（解决“邮箱等网站一直加载/白屏”）**：所有外链脚本（普通/模块）、内联脚本、`document.write` 与动态创建的脚本都改走代理；服务端会把脚本里 `location.hostname/host/origin/href/pathname/search/hash/replace/assign` 等改写为伪装对象 `__WO_L`（`proxy-inject.js` 注入），让它返回**目标站点**的域名与路径而不是 `localhost:3000`。这样会校验域名（如 QQ 邮箱 `isQQDomain`）、用 `location` 拼接口地址、或 `location.replace` 跳转的站点都能正常工作。
+- **导航拦截**：`location.href =`、`location.replace/assign`、`meta refresh` 等跳转通过 Navigation API / 服务端改写统一转回代理；`history.pushState/replaceState` 传入目标站 URL 时自动换成同源代理地址；同地址自跳转会被拦截，避免死循环重载。若不做这些，iframe 会直接跳到目标站变成跨域，父页面读不到 DOM，表现就是“一直加载、进不去”。
+- **已知限制**：代理无法穿透目标网站严格的反爬/风控校验、部分需要 Service Worker / WebSocket 的站点；依赖 `window.top !== window.self` 等框架检测、或需要原生 WebAuthn/本地客户端联动的登录流程可能不完整；这类站点可改用兼容模式（`?mode=stream`）。
 
 ## 兼容模式：实时推流与直接操作
 

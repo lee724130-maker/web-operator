@@ -950,6 +950,7 @@ async function handleWsMessage(ws, msg) {
 let INJECT_JS = '';
 try { INJECT_JS = fs.readFileSync(path.join(ROOT, 'proxy-inject.js'), 'utf8'); } catch {}
 const proxyJars = new Map(); // vpKey -> Map(id -> { name, value, path, expires, httpOnly, secure })
+const directFailHosts = new Map(); // host -> { at, msg } 近期直连失败的站点，5 分钟内直接走代理避免重复等待超时
 const PROXY_DROP = new Set([
   'content-security-policy', 'content-security-policy-report-only', 'x-frame-options',
   'cross-origin-opener-policy', 'cross-origin-embedder-policy', 'cross-origin-resource-policy',
@@ -1012,9 +1013,17 @@ function decodeBody(buf, enc) {
   if (enc === 'br') return zlib.brotliDecompressSync(buf);
   return buf;
 }
+// 把页面 JS 里对 location 的读取/跳转改写为伪装对象 __WO_L（目标站点视角），
+// 否则 location.hostname 永远是 localhost，做域名校验/拼接口的站点会白屏或死循环重定向
+function rewriteLocationJS(js) {
+  return js
+    .replace(/\b(?:window|document|self|top|parent)\.location\s*=(?!=)/g, '__WO_L.href =')
+    .replace(/\b(?:window|document|self|top|parent)\.location\b/g, '__WO_L')
+    .replace(/(^|[^.\w$])location\s*\.\s*(href|hostname|host|origin|protocol|pathname|search|hash|replace|assign|reload|toString)\b/g, '$1__WO_L.$2');
+}
 // 模块脚本里的相对 import 改写为代理地址（保证 ES Module 也能同源加载）
 function rewriteModuleImports(js, baseUrl, key, origin) {
-  return js.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"'\r\n]+)\2/g, (m, pre, q, spec) => {
+  return js.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'`])([^"'`\r\n]+)\2/g, (m, pre, q, spec) => {
     if (!/^(\.{0,2}\/|https?:\/\/)/i.test(spec)) return m;
     try {
       const abs = new URL(spec, baseUrl).href;
@@ -1025,8 +1034,6 @@ function rewriteModuleImports(js, baseUrl, key, origin) {
 }
 function rewriteHtml(html, targetUrl, key, origin) {
   const baseHref = targetUrl.href;
-  html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
-  html = html.replace(/<base\b[^>]*>/gi, '');
   const rewriteAttr = (tag, attrRe) => tag.replace(attrRe, (m, pre, q, dq, sq, bare) => {
     const raw = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
     try {
@@ -1035,23 +1042,53 @@ function rewriteHtml(html, targetUrl, key, origin) {
       return pre + '"' + proxyUrlFor(origin, key, abs) + '"';
     } catch { return m; }
   });
+  // 先整体摘出 <script>…</script>（含内联脚本），避免后面的标签正则误改脚本字符串里的 HTML 片段
+  const scriptSlots = [];
+  html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (m, attrs, body) => {
+    if (/\ssrc\s*=/i.test(attrs)) {
+      // 所有外链脚本（普通/模块）都走代理：统一做 location 改写、Cookie 罐隔离，避免跨域脚本直连目标站
+      const outAttrs = rewriteAttr(attrs, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      scriptSlots.push('<script' + outAttrs + '>' + body + '</script>');
+      return '\u0000WOSCRIPT' + (scriptSlots.length - 1) + '\u0000';
+    }
+    const tm = attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
+    const type = tm ? tm[1].toLowerCase() : '';
+    const isModule = type === 'module';
+    if (type && !isModule && type !== 'text/javascript' && type !== 'application/javascript' && type !== 'text/ecmascript' && type !== 'application/ecmascript') {
+      scriptSlots.push(m);
+      return '\u0000WOSCRIPT' + (scriptSlots.length - 1) + '\u0000';
+    }
+    // 内联脚本：module 的 import 说明符改写为绝对代理地址；所有内联脚本把 location 改写为伪装对象
+    let out = body;
+    if (isModule) out = rewriteModuleImports(out, baseHref, key, origin);
+    out = rewriteLocationJS(out);
+    scriptSlots.push('<script' + attrs + '>' + out + '</script>');
+    return '\u0000WOSCRIPT' + (scriptSlots.length - 1) + '\u0000';
+  });
+  html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
+  html = html.replace(/<base\b[^>]*>/gi, '');
+  // meta refresh 跳转也改走代理，否则 iframe 会直接跳去目标站变成跨域
+  html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, tag => {
+    return tag.replace(/(content\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i, (m, pre, dq, sq, bare) => {
+      const raw = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
+      const mm = raw.match(/^(\s*[\d.]+\s*[;,]\s*url\s*=\s*)(['"]?)(.*?)\2\s*$/i);
+      if (!mm) return m;
+      try {
+        const abs = new URL(mm[3], targetUrl).href;
+        if (!/^https?:/i.test(abs)) return m;
+        return pre + '"' + mm[1] + proxyUrlFor(origin, key, abs) + '"';
+      } catch { return m; }
+    });
+  });
   html = html.replace(/<iframe\b[^>]*>/gi, tag => {
     if (!/\ssrc\s*=/i.test(tag)) return tag;
     return rewriteAttr(tag, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  });
-  html = html.replace(/<script\b[^>]*>/gi, tag => {
-    if (!/\btype\s*=\s*["']?module["']?/i.test(tag) || !/\ssrc\s*=/i.test(tag)) return tag;
-    return rewriteAttr(tag, /(\ssrc\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  });
-  // 内联 module 脚本：把 import 说明符改写为绝对代理地址
-  html = html.replace(/(<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*>)([\s\S]*?)(<\/script>)/gi, (m, open, body, close) => {
-    if (/\ssrc\s*=/i.test(open)) return m;
-    return open + rewriteModuleImports(body, baseHref, key, origin) + close;
   });
   html = html.replace(/<link\b[^>]*>/gi, tag => {
     if (!/rel\s*=\s*["']?modulepreload["']?/i.test(tag) || !/\shref\s*=/i.test(tag)) return tag;
     return rewriteAttr(tag, /(\shref\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/i);
   });
+  html = html.replace(/\u0000WOSCRIPT(\d+)\u0000/g, (m, i) => scriptSlots[+i] !== undefined ? scriptSlots[+i] : '');
   const cfg = JSON.stringify({ vp: key, base: baseHref }).replace(/</g, '\\u003c');
   const inject = '<base href="' + escHtml(baseHref) + '"><script>window.__WO_CFG__=' + cfg + ';' + INJECT_JS.replace(/<\/script/gi, '<\\/script') + '</script>';
   const head = html.match(/<head\b[^>]*>/i);
@@ -1185,7 +1222,7 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
           if (enc) { try { buf = decodeBody(buf, enc); } catch {} }
           let text = buf.toString('utf8');
           if (isHtml) text = rewriteHtml(text, targetUrl, key, origin);
-          else text = rewriteModuleImports(text, targetUrl.href, key, origin);
+          else text = rewriteLocationJS(rewriteModuleImports(text, targetUrl.href, key, origin));
           const outBuf = Buffer.from(text, 'utf8');
           const out = {};
           for (const [k, v] of Object.entries(proxyRes.headers)) {
@@ -1233,18 +1270,48 @@ async function handleProxy(req, res, urlObj) {
   headers['host'] = targetUrl.host;
   headers['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   headers['origin'] = targetUrl.origin;
-  headers['referer'] = targetUrl.href;
+  // Referer 还原成目标页面地址（浏览器发来的是本地代理页地址，直接透传会被目标站判为非法请求）
+  let ref = targetUrl.href;
+  try {
+    const rh = req.headers.referer;
+    if (rh) {
+      const ru = new URL(rh);
+      const pu = ru.searchParams.get('u');
+      if (pu && /^https?:/i.test(pu)) ref = pu;
+    }
+  } catch {}
+  headers['referer'] = ref;
+  // 跨域接口会校验 Origin 为“发起页面”的源，而不是接口自己的源；浏览器没带 Origin 的请求也不要凭空加
+  if (req.headers.origin) {
+    try { headers['origin'] = new URL(ref).origin; } catch { headers['origin'] = targetUrl.origin; }
+  } else {
+    delete headers['origin'];
+  }
   if (bodyBuf.length) headers['content-length'] = String(bodyBuf.length);
   const cookie = cookieHeader(key, targetUrl);
   if (cookie) headers['cookie'] = cookie;
 
   let proxyRes = null;
-  try {
-    proxyRes = await sendUpstream(targetUrl, req.method, headers, bodyBuf, null);
-  } catch (err) {
-    console.error('[proxy] 直连失败', targetUrl.href, ((err && err.code) || '') + ' ' + cleanError(err));
+  let directErr = null;
+  const hostKey = targetUrl.host;
+  const local = isLocalTarget(targetUrl);
+  const recentFail = directFailHosts.get(hostKey);
+  const skipDirect = !local && recentFail && (Date.now() - recentFail.at < 5 * 60 * 1000);
+  if (!skipDirect) {
+    try {
+      proxyRes = await sendUpstream(targetUrl, req.method, headers, bodyBuf, null, local ? 30000 : 12000);
+      directFailHosts.delete(hostKey);
+    } catch (err) {
+      directErr = err;
+      if (!local) directFailHosts.set(hostKey, { at: Date.now(), msg: cleanError(err) });
+      console.error('[proxy] 直连失败', targetUrl.href, ((err && err.code) || '') + ' ' + cleanError(err));
+    }
+  } else {
+    directErr = new Error(recentFail.msg || '直连失败');
+  }
+  if (!proxyRes) {
     // 多个代理候选并发竞速：谁先成功用谁，避免卡在失效代理的超时上
-    const cands = isLocalTarget(targetUrl) ? [] : await proxyCandidates();
+    const cands = local ? [] : await proxyCandidates();
     if (cands.length) {
       proxyRes = await new Promise(resolve => {
         let pending = cands.length, done = false;
@@ -1262,8 +1329,8 @@ async function handleProxy(req, res, urlObj) {
       });
     }
     if (!proxyRes) {
-      console.error('[proxy] 打开失败', targetUrl.href, ((err && err.code) || '') + ' ' + cleanError(err));
-      return proxyErrorPage(res, 502, '无法打开该网页：' + cleanError(err));
+      console.error('[proxy] 打开失败', targetUrl.href, ((directErr && directErr.code) || '') + ' ' + cleanError(directErr));
+      return proxyErrorPage(res, 502, '无法打开该网页：' + cleanError(directErr));
     }
   }
   relayProxyResponse(res, proxyRes, targetUrl, key, origin);

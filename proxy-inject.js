@@ -6,6 +6,8 @@
   // 必须用绝对地址：页面里的 <base href="目标站点"> 会把相对地址解析到目标站点域名
   var APP_ORIGIN = location.origin;
   var PROXY = APP_ORIGIN + '/proxy?vp=' + encodeURIComponent(cfg.vp) + '&u=';
+  var TARGET_ORIGIN = '';
+  try { TARGET_ORIGIN = new URL(cfg.base).origin; } catch (e) { TARGET_ORIGIN = ''; }
   function proxyUrl(u) { return PROXY + encodeURIComponent(u); }
   function abs(u) {
     if (u === null || u === undefined) return u;
@@ -13,12 +15,80 @@
     if (/^(data:|blob:|javascript:|about:|mailto:|tel:|#)/i.test(u)) return u;
     try { return new URL(u, cfg.base).href; } catch (e) { return u; }
   }
-  function toProxy(u) {
+  // 页面脚本常拿 location.hostname / location.origin 拼接口或跳转地址，在代理下会得到
+  // http://localhost:3000/... 或 https://localhost/... 这类“本地地址”，这里统一还原成目标站点地址
+  function normalize(u) {
     var a = abs(u);
-    if (/^https?:/i.test(a)) return proxyUrl(a);
+    if (!/^https?:/i.test(a)) return a;
+    try {
+      var x = new URL(a);
+      if (x.origin === APP_ORIGIN) {
+        if (/^\/proxy(-cookie)?$/.test(x.pathname)) return a; // 代理自身接口不处理
+        return TARGET_ORIGIN + x.pathname + x.search + x.hash;
+      }
+      if (x.hostname === location.hostname && TARGET_ORIGIN) {
+        return TARGET_ORIGIN + x.pathname + x.search + x.hash;
+      }
+    } catch (e) {}
+    return a;
+  }
+  function toProxy(u) {
+    var a = normalize(u);
+    if (/^https?:/i.test(a)) {
+      if (a.indexOf(APP_ORIGIN + '/proxy?vp=') === 0) return a; // 已经是代理地址，避免二次包装
+      return proxyUrl(a);
+    }
     return u;
   }
   window.__WO__ = { vp: cfg.vp, base: cfg.base, proxyUrl: proxyUrl, abs: abs };
+
+  // ---- 伪装的 location：页面脚本读到的主机名/域名/路径应是“目标站点”的，而不是本地代理地址。
+  //      很多网站会校验 location.hostname / location.host / location.origin，或拿 location.href 拼接口，
+  //      在代理下会得到 localhost 导致校验失败、死循环重定向或接口 502。
+  //      服务端会把页面 JS 里的 location.xxx 改写为 __WO_L.xxx（见 server.js rewriteLocationJS）。 ----
+  var realLoc = window.location;
+  function targetParts() {
+    try { return new URL(cfg.base); } catch (e) {
+      return { href: cfg.base, protocol: 'https:', host: '', hostname: '', port: '', origin: TARGET_ORIGIN, pathname: '/', search: '', hash: '' };
+    }
+  }
+  function navTo(u) {
+    try {
+      var s = String(u);
+      if (s.charAt(0) === '#') { realLoc.hash = s; return; }
+      realLoc.href = toProxy(s);
+    } catch (e) {}
+  }
+  function navReplace(u) {
+    try {
+      var s = String(u);
+      if (s.charAt(0) === '#') { realLoc.replace(s); return; }
+      realLoc.replace(toProxy(s));
+    } catch (e) {}
+  }
+  var WO_L = {};
+  function locGetter(name) {
+    return function () { var p = targetParts(); if (name === 'hash') return realLoc.hash || p.hash || ''; return p[name] || ''; };
+  }
+  ['protocol', 'host', 'hostname', 'port', 'origin', 'pathname', 'search'].forEach(function (k) {
+    Object.defineProperty(WO_L, k, { enumerable: true, configurable: true, get: locGetter(k) });
+  });
+  Object.defineProperty(WO_L, 'hash', {
+    enumerable: true, configurable: true,
+    get: locGetter('hash'),
+    set: function (v) { try { realLoc.hash = String(v); } catch (e) {} }
+  });
+  Object.defineProperty(WO_L, 'href', {
+    enumerable: true, configurable: true,
+    get: locGetter('href'),
+    set: function (v) { navTo(v); }
+  });
+  WO_L.replace = function (u) { navReplace(u); };
+  WO_L.assign = function (u) { navTo(u); };
+  WO_L.reload = function () { try { realLoc.reload(); } catch (e) {} };
+  WO_L.toString = function () { return cfg.base; };
+  WO_L.valueOf = function () { return cfg.base; };
+  window.__WO_L = WO_L;
 
   // ---- 请求转发：fetch / XHR / sendBeacon ----
   try {
@@ -60,6 +130,46 @@
     };
   } catch (e) {}
 
+  // ---- 导航拦截：location.href = / location.replace / location.assign / meta refresh 等
+  //      这些跳转无法被 click/submit 监听覆盖，用 Navigation API 拦下后改走代理，
+  //      否则 iframe 会直接跳到目标站变成跨域，父页面无法再操作，表现为一直加载 ----
+  try {
+    if (window.navigation && window.navigation.addEventListener) {
+      window.navigation.addEventListener('navigate', function (e) {
+        try {
+          var dest = e.destination || {};
+          var url = dest.url;
+          if (!url || dest.sameDocument || e.hashChange) return;
+          if (url.indexOf(APP_ORIGIN + '/proxy?vp=') === 0) return;
+          if (/^(about:|blob:|data:|javascript:)/i.test(url)) return;
+          if (e.downloadRequest) return;
+          var target = normalize(url);
+          if (!/^https?:/i.test(target)) return;
+          if (!e.cancelable) return;
+          // 防“规范化域名”自跳转死循环：页面脚本发现 location.host 不是目标域名时，
+          // 常会 location.replace 到自己的正式地址；代理下它看到的永远是本地地址，会无限重载
+          try {
+            var cur = new URL(cfg.base), tgt = new URL(target);
+            if (tgt.origin + tgt.pathname + tgt.search === cur.origin + cur.pathname + cur.search) { e.preventDefault(); return; }
+          } catch (err2) {}
+          e.preventDefault();
+          location.href = proxyUrl(target);
+        } catch (err) {}
+      });
+    }
+  } catch (e) {}
+
+  // ---- EventSource（SSE 长连接）也走代理 ----
+  try {
+    var OES = window.EventSource;
+    if (OES) {
+      var PES = function (u, c) { return new OES(toProxy(String(u)), c); };
+      PES.prototype = OES.prototype;
+      PES.CONNECTING = OES.CONNECTING; PES.OPEN = OES.OPEN; PES.CLOSED = OES.CLOSED;
+      window.EventSource = PES;
+    }
+  } catch (e) {}
+
   // ---- 路由：pushState / replaceState 同步 base ----
   function syncBase(u) {
     try {
@@ -71,8 +181,21 @@
   }
   try {
     var ps = history.pushState, rs = history.replaceState;
-    history.pushState = function (s, t, u) { if (u !== undefined && u !== null) syncBase(u); return ps.apply(this, arguments); };
-    history.replaceState = function (s, t, u) { if (u !== undefined && u !== null) syncBase(u); return rs.apply(this, arguments); };
+    function histUrl(u) {
+      // 页面脚本常传 location.href（现在是目标站地址）或相对路径，直接传给 History 会因跨域被拒；
+      // 统一换成同源的代理地址再交给 History
+      try { return toProxy(String(u)); } catch (e) { return u; }
+    }
+    history.pushState = function (s, t, u) {
+      var args = Array.prototype.slice.call(arguments);
+      if (u !== undefined && u !== null) { syncBase(u); args[2] = histUrl(u); }
+      return ps.apply(this, args);
+    };
+    history.replaceState = function (s, t, u) {
+      var args = Array.prototype.slice.call(arguments);
+      if (u !== undefined && u !== null) { syncBase(u); args[2] = histUrl(u); }
+      return rs.apply(this, args);
+    };
   } catch (e) {}
 
   // ---- 链接点击：改为通过代理导航（页面自己 preventDefault 的不干预） ----
@@ -150,6 +273,49 @@
         }
       });
     }
+  } catch (e) {}
+
+  // ---- 动态脚本 / document.write 写入的脚本也走代理（否则这些脚本绕过改写，仍看到 localhost） ----
+  function rewriteWritten(html) {
+    try {
+      return String(html)
+        .replace(/(<script\b[^>]*?\ssrc\s*=\s*)(["'])([^"']*)\2/gi, function (m, pre, q, src) { return pre + q + toProxy(src) + q; })
+        .replace(/(<script\b[^>]*?\ssrc\s*=\s*)([^\s"'=<>`]+)/gi, function (m, pre, src) { return pre + '"' + toProxy(src) + '"'; });
+    } catch (e) { return html; }
+  }
+  try {
+    var dwrite = document.write;
+    if (dwrite) {
+      document.write = function () {
+        var args = [];
+        for (var i = 0; i < arguments.length; i++) args.push(rewriteWritten(arguments[i]));
+        return dwrite.apply(document, args);
+      };
+      document.writeln = function () {
+        var args = [];
+        for (var i = 0; i < arguments.length; i++) args.push(rewriteWritten(arguments[i]) + '\n');
+        return dwrite.apply(document, args);
+      };
+    }
+  } catch (e) {}
+  try {
+    var sd = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    if (sd && sd.set && sd.configurable) {
+      Object.defineProperty(HTMLScriptElement.prototype, 'src', {
+        configurable: true, enumerable: sd.enumerable,
+        get: sd.get,
+        set: function (v) { try { v = toProxy(String(v)); } catch (e) {} return sd.set.call(this, v); }
+      });
+    }
+  } catch (e) {}
+  try {
+    var osa = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      try {
+        if (this && this.tagName === 'SCRIPT' && String(name).toLowerCase() === 'src') value = toProxy(String(value));
+      } catch (e) {}
+      return osa.call(this, name, value);
+    };
   } catch (e) {}
 
   // ---- 动态创建的 iframe 也走代理，保持同源可操作 ----
