@@ -950,7 +950,8 @@ async function handleWsMessage(ws, msg) {
 let INJECT_JS = '';
 try { INJECT_JS = fs.readFileSync(path.join(ROOT, 'proxy-inject.js'), 'utf8'); } catch {}
 const proxyJars = new Map(); // vpKey -> Map(id -> { name, value, path, expires, httpOnly, secure })
-const directFailHosts = new Map(); // host -> { at, msg } 近期直连失败的站点，5 分钟内直接走代理避免重复等待超时
+const directFailHosts = new Map(); // host -> { at, msg } 近期直连失败的站点，10 分钟内直接走代理避免重复等待超时
+const directOkHosts = new Map(); // host -> at 近期直连成功的站点，5 分钟内不再与代理并发竞速
 const PROXY_DROP = new Set([
   'content-security-policy', 'content-security-policy-report-only', 'x-frame-options',
   'cross-origin-opener-policy', 'cross-origin-embedder-policy', 'cross-origin-resource-policy',
@@ -1155,15 +1156,59 @@ let localProxyCache = { at: 0, list: [] };
 async function proxyCandidates() {
   const list = [];
   const add = u => { try { const p = new URL(u); if (p.protocol === 'http:' && p.hostname && !list.includes('http://' + p.host)) list.push('http://' + p.host); } catch {} };
-  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) if (process.env[k]) add(process.env[k]);
   if (Date.now() - localProxyCache.at > 60000) {
     const ports = [7890, 7897, 10809, 7891, 1087, 8888, 1080];
     const found = [];
     await Promise.all(ports.map(async p => { if (await probeTcp('127.0.0.1', p)) found.push(p); }));
     localProxyCache = { at: Date.now(), list: found.map(p => 'http://127.0.0.1:' + p) };
   }
+  // 本机可用代理优先（延迟最低），环境变量里的代理放后面并做连通性探测，避免卡在已失效的代理上
   for (const u of localProxyCache.list) if (!list.includes(u)) list.push(u);
+  const envList = [];
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) if (process.env[k]) { try { const p = new URL(process.env[k]); if (p.protocol === 'http:' && p.hostname) { const o = 'http://' + p.host; if (!list.includes(o) && !envList.includes(o)) envList.push(o); } } catch {} }
+  const envAlive = await Promise.all(envList.map(async u => { try { const p = new URL(u); return (await probeTcp(p.hostname, Number(p.port) || 80)) ? u : null; } catch { return null; } }));
+  for (const u of envAlive) if (u && !list.includes(u)) list.push(u);
   return list.filter(u => { try { const p = new URL(u); return !(Number(p.port) === PORT && (p.hostname === 'localhost' || p.hostname === '127.0.0.1')); } catch { return false; } }).slice(0, 4);
+}
+// ---- 连接复用：直连与代理隧道都使用 keep-alive Agent，避免每个资源请求都重新 TCP/TLS 握手 ----
+const directHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 128, maxFreeSockets: 48, rejectUnauthorized: false, scheduling: 'lifo' });
+const directHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 128, maxFreeSockets: 48, scheduling: 'lifo' });
+const proxyAgentPool = new Map(); // proxyUrl -> { https: TunnelAgent, http: Agent }
+class TunnelAgent extends https.Agent {
+  constructor(proxy) {
+    super({ keepAlive: true, maxSockets: 128, maxFreeSockets: 48, rejectUnauthorized: false, scheduling: 'lifo' });
+    this.proxyHost = proxy.hostname;
+    this.proxyPort = Number(proxy.port) || 80;
+  }
+  createConnection(options, callback) {
+    const targetHost = options.host + ':' + (options.port || 443);
+    const connectReq = http.request({ host: this.proxyHost, port: this.proxyPort, method: 'CONNECT', path: targetHost, timeout: 8000, headers: { host: targetHost } });
+    let finished = false;
+    const fail = err => { if (finished) return; finished = true; callback(err); };
+    connectReq.on('connect', (res, socket) => {
+      if (res.statusCode !== 200) { socket.destroy(); return fail(new Error('代理拒绝连接（' + res.statusCode + '）')); }
+      const tlsSock = tls.connect({ socket, servername: options.servername || options.host, rejectUnauthorized: false });
+      const onErr = err => { tlsSock.destroy(); fail(err); };
+      tlsSock.once('error', onErr);
+      tlsSock.once('secureConnect', () => {
+        if (finished) { tlsSock.destroy(); return; }
+        finished = true;
+        tlsSock.removeListener('error', onErr);
+        callback(null, tlsSock);
+      });
+    });
+    connectReq.on('error', fail);
+    connectReq.on('timeout', () => connectReq.destroy(new Error('连接代理超时')));
+    connectReq.end();
+  }
+}
+function proxyAgentsFor(proxyUrl) {
+  let a = proxyAgentPool.get(proxyUrl);
+  if (!a) {
+    a = { https: new TunnelAgent(new URL(proxyUrl)), http: new http.Agent({ keepAlive: true, maxSockets: 128, maxFreeSockets: 48, scheduling: 'lifo' }) };
+    proxyAgentPool.set(proxyUrl, a);
+  }
+  return a;
 }
 function sendUpstream(targetUrl, method, headers, bodyBuf, proxyUrl, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -1178,45 +1223,36 @@ function sendUpstream(targetUrl, method, headers, bodyBuf, proxyUrl, timeoutMs) 
       req.end();
     };
     if (!proxyUrl) {
-      const lib = targetUrl.protocol === 'https:' ? https : http;
+      const isHttps = targetUrl.protocol === 'https:';
+      const lib = isHttps ? https : http;
       const req = lib.request({
         protocol: targetUrl.protocol,
         hostname: targetUrl.hostname,
-        port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+        port: targetUrl.port || (isHttps ? 443 : 80),
         path: targetUrl.pathname + targetUrl.search,
         method, headers,
+        agent: isHttps ? directHttpsAgent : directHttpAgent,
         rejectUnauthorized: false, // 允许自签名证书的内网/测试站点
         timeout
       }, ok);
       attach(req);
       return;
     }
-    const p = new URL(proxyUrl);
+    const agents = proxyAgentsFor(proxyUrl);
     if (targetUrl.protocol === 'https:') {
-      const targetHost = targetUrl.hostname + ':' + (targetUrl.port || 443);
-      const connectReq = http.request({ host: p.hostname, port: p.port || 80, method: 'CONNECT', path: targetHost, timeout: 8000, headers: { host: targetHost } });
-      connectReq.on('connect', (res, socket) => {
-        if (res.statusCode !== 200) { socket.destroy(); return bad(new Error('代理拒绝连接（' + res.statusCode + '）')); }
-        const tlsSock = tls.connect({ socket, servername: targetUrl.hostname, rejectUnauthorized: false }, () => {
-          const req = https.request({
-            host: targetUrl.hostname,
-            port: targetUrl.port || 443,
-            path: targetUrl.pathname + targetUrl.search,
-            method, headers,
-            createConnection: () => tlsSock,
-            timeout
-          }, ok);
-          attach(req);
-        });
-        tlsSock.on('error', bad);
-        tlsSock.setTimeout(timeout, () => tlsSock.destroy(new Error('连接目标网站超时')));
-      });
-      connectReq.on('error', bad);
-      connectReq.on('timeout', () => connectReq.destroy(new Error('连接代理超时')));
-      connectReq.end();
+      const req = https.request({
+        host: targetUrl.hostname,
+        port: targetUrl.port || 443,
+        path: targetUrl.pathname + targetUrl.search,
+        method, headers,
+        agent: agents.https,
+        timeout
+      }, ok);
+      attach(req);
       return;
     }
-    const req = http.request({ host: p.hostname, port: p.port || 80, method, path: targetUrl.href, headers: Object.assign({}, headers, { host: targetUrl.host }), timeout }, ok);
+    const p = new URL(proxyUrl);
+    const req = http.request({ host: p.hostname, port: p.port || 80, method, path: targetUrl.href, headers: Object.assign({}, headers, { host: targetUrl.host }), agent: agents.http, timeout }, ok);
     attach(req);
   });
 }
@@ -1268,7 +1304,9 @@ function relayProxyResponse(res, proxyRes, targetUrl, key, origin) {
           }
           out['content-type'] = isHtml ? 'text/html; charset=utf-8' : (isCss ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8');
           out['content-length'] = String(outBuf.length);
-          out['cache-control'] = 'no-store';
+          // HTML 不缓存（保证每次都是最新页面）；JS/CSS 静态资源沿用上游缓存策略，同一视口内导航可复用
+          if (isHtml) out['cache-control'] = 'no-store';
+          else if (!out['cache-control']) out['cache-control'] = 'public, max-age=300';
           Object.assign(out, corsH);
           res.writeHead(status, out);
           res.end(outBuf);
@@ -1319,7 +1357,7 @@ async function handleProxy(req, res, urlObj) {
     if (dropReq.has(lk) || lk.startsWith('sec-') || lk.startsWith('proxy-')) continue;
     headers[lk] = v;
   }
-  headers['accept-encoding'] = 'identity';
+  headers['accept-encoding'] = 'gzip, deflate, br';
   headers['host'] = targetUrl.host;
   headers['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   headers['origin'] = targetUrl.origin;
@@ -1349,42 +1387,64 @@ async function handleProxy(req, res, urlObj) {
   const hostKey = targetUrl.host;
   const local = isLocalTarget(targetUrl);
   const recentFail = directFailHosts.get(hostKey);
-  const skipDirect = !local && recentFail && (Date.now() - recentFail.at < 5 * 60 * 1000);
-  if (!skipDirect) {
-    try {
-      proxyRes = await sendUpstream(targetUrl, req.method, headers, bodyBuf, null, local ? 30000 : 12000);
-      directFailHosts.delete(hostKey);
-    } catch (err) {
-      directErr = err;
-      if (!local) directFailHosts.set(hostKey, { at: Date.now(), msg: cleanError(err) });
-      console.error('[proxy] 直连失败', targetUrl.href, ((err && err.code) || '') + ' ' + cleanError(err));
-    }
+  const skipDirect = !local && recentFail && (Date.now() - recentFail.at < 10 * 60 * 1000);
+  if (skipDirect) directErr = new Error(recentFail.msg || '直连失败');
+  const cands = local ? [] : await proxyCandidates();
+  const directFreshOk = directOkHosts.has(hostKey) && (Date.now() - directOkHosts.get(hostKey) < 5 * 60 * 1000);
+  // GET/HEAD：直连与各代理并发竞速，谁先返回响应头用谁，彻底消除“目标站被墙时直连要等十几秒超时”的卡顿
+  if (!local && !skipDirect && cands.length && !directFreshOk && (req.method === 'GET' || req.method === 'HEAD')) {
+    proxyRes = await new Promise(resolve => {
+      let pending = 1 + cands.length, done = false, lastErr = null;
+      const settle = (r, err, from) => {
+        if (done) { if (r) { try { r.destroy(); } catch {} } return; }
+        if (r) {
+          done = true;
+          if (from === 'direct') { directOkHosts.set(hostKey, Date.now()); directFailHosts.delete(hostKey); }
+          resolve(r);
+          return;
+        }
+        if (from === 'direct') {
+          lastErr = err;
+          directErr = err;
+          directFailHosts.set(hostKey, { at: Date.now(), msg: cleanError(err) });
+        }
+        if (--pending === 0 && !done) { done = true; directErr = directErr || lastErr || new Error('无法连接目标网站'); resolve(null); }
+      };
+      sendUpstream(targetUrl, req.method, headers, bodyBuf, null, 6000).then(r => settle(r, null, 'direct'), e => settle(null, e, 'direct'));
+      for (const cand of cands) sendUpstream(targetUrl, req.method, headers, bodyBuf, cand, 8000).then(r => settle(r, null, cand), e => settle(null, e, cand));
+    });
   } else {
-    directErr = new Error(recentFail.msg || '直连失败');
-  }
-  if (!proxyRes) {
-    // 多个代理候选并发竞速：谁先成功用谁，避免卡在失效代理的超时上
-    const cands = local ? [] : await proxyCandidates();
-    if (cands.length) {
+    if (!skipDirect) {
+      try {
+        proxyRes = await sendUpstream(targetUrl, req.method, headers, bodyBuf, null, local ? 30000 : 6000);
+        directOkHosts.set(hostKey, Date.now());
+        directFailHosts.delete(hostKey);
+      } catch (err) {
+        directErr = err;
+        if (!local) directFailHosts.set(hostKey, { at: Date.now(), msg: cleanError(err) });
+        console.error('[proxy] 直连失败', targetUrl.href, ((err && err.code) || '') + ' ' + cleanError(err));
+      }
+    }
+    if (!proxyRes && cands.length) {
+      // 多个代理候选并发竞速：谁先成功用谁，避免卡在失效代理的超时上
       proxyRes = await new Promise(resolve => {
         let pending = cands.length, done = false;
         for (const cand of cands) {
           sendUpstream(targetUrl, req.method, headers, bodyBuf, cand, 10000).then(r => {
-            if (done) { try { r.resume(); } catch {} return; }
+            if (done) { try { r.destroy(); } catch {} return; }
             done = true;
             console.error('[proxy] 已通过代理重试成功', targetUrl.href, cand);
             resolve(r);
           }).catch(e2 => {
-            console.error('[proxy] 代理重试失败', cand, cleanError(e2));
             if (--pending === 0 && !done) { done = true; resolve(null); }
           });
         }
       });
     }
-    if (!proxyRes) {
-      console.error('[proxy] 打开失败', targetUrl.href, ((directErr && directErr.code) || '') + ' ' + cleanError(directErr));
-      return proxyErrorPage(res, 502, '无法打开该网页：' + cleanError(directErr));
-    }
+  }
+  if (!proxyRes) {
+    console.error('[proxy] 打开失败', targetUrl.href, ((directErr && directErr.code) || '') + ' ' + cleanError(directErr));
+    return proxyErrorPage(res, 502, '无法打开该网页：' + cleanError(directErr));
   }
   relayProxyResponse(res, proxyRes, targetUrl, key, origin);
 }

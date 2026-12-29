@@ -994,6 +994,7 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       api('/api/close', { id: oldId }).catch(function () {});
     }
     if (vp.proxyKey) api('/api/proxy-close', { vp: vp.proxyKey }).catch(function () {});
+    if (vp._revealTimer) { clearInterval(vp._revealTimer); vp._revealTimer = null; }
     vp.mode = null;
     vp.id = null;
     vp.proxyKey = null;
@@ -1045,8 +1046,26 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
     vp.el.frame.addEventListener('load', function () { onNativeFrameLoad(vp); });
   }
 
+  // 页面 DOM 一就绪就先显示画面（不必等图片/字体等全部加载完），提升“打开网页”的感知速度
+  function revealNativeEarly(vp) {
+    if (vp.mode !== 'native' || !vp.nativeUrl) return;
+    var doc = nativeDoc(vp), win = nativeWin(vp);
+    if (!doc || !doc.documentElement || !win) return;
+    try { if (!win.__WO_CFG__ || win.__WO_CFG__.vp !== vp.proxyKey) return; } catch (e) { return; }
+    if (doc.documentElement.getAttribute('data-wo-error')) return;
+    var hasBody = !!(doc.body && doc.body.children.length);
+    if (!hasBody) return;
+    vp.el.frame.classList.add('has-frame');
+    vp.el.empty.classList.add('hidden');
+    if (vp.el.native) vp.el.native.classList.remove('hidden');
+    try { syncNativeInfo(vp); } catch (e) {}
+    if (vp._revealTimer) { clearInterval(vp._revealTimer); vp._revealTimer = null; }
+    if (vp._nativeLoadCb) { var cb = vp._nativeLoadCb; vp._nativeLoadCb = null; cb({ ok: true }); }
+  }
+
   function onNativeFrameLoad(vp) {
     if (vp.mode !== 'native' || !vp.nativeUrl) return;
+    if (vp._revealTimer) { clearInterval(vp._revealTimer); vp._revealTimer = null; }
     var doc = nativeDoc(vp);
     if (!doc || !doc.documentElement) return;
     var err = doc.documentElement.getAttribute('data-wo-error');
@@ -1577,6 +1596,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
       var finish = function (r) { if (done) return; done = true; clearTimeout(timer); if (vp._nativeLoadCb === finish) vp._nativeLoadCb = null; resolve(r); };
       var timer = setTimeout(function () { finish({ ok: true, slow: true }); }, 15000);
       vp._nativeLoadCb = finish;
+      if (vp._revealTimer) clearInterval(vp._revealTimer);
+      vp._revealTimer = setInterval(function () { revealNativeEarly(vp); }, 80);
       try { vp.el.frame.src = proxySrc(key, url); } catch (e) { finish({ ok: false, error: e.message }); }
     });
   }
@@ -1806,6 +1827,8 @@ body.sync-on .vp-card.active{border-color:#8fb0ff;box-shadow:0 0 0 4px rgba(37,9
         vp.el.frame.classList.remove('has-frame');
         if (oldKey) api('/api/proxy-close', { vp: oldKey }).catch(function () {});
         fitStage(vp);
+        if (vp._revealTimer) clearInterval(vp._revealTimer);
+        vp._revealTimer = setInterval(function () { revealNativeEarly(vp); }, 80);
         vp.el.frame.src = proxySrc(newKey, target);
         setVpMsg(vp, 'ok', '已刷新页面（全新无痕会话）');
       } catch (e) { setVpMsg(vp, 'error', '刷新失败：' + e.message); }
